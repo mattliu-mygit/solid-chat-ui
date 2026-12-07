@@ -1,0 +1,42 @@
+import { createEffect, createMemo, createSignal } from "solid-js";
+
+/** A time a prop gives, as an ISO string, milliseconds since 1970, or a Date. */
+export type TimeInput = string | number | Date;
+
+/** Milliseconds since 1970 for a time prop; undefined when it is missing or unreadable. */
+export function toMillis(time: TimeInput | null | undefined): number | undefined {
+  if (time === undefined || time === null) return undefined;
+  const ms = time instanceof Date ? time.getTime() : typeof time === "number" ? time : Date.parse(time);
+  return Number.isNaN(ms) ? undefined : ms;
+}
+
+/** "12 s", or "3 min 5 s" from a minute on. */
+export function formatElapsed(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/**
+ * The milliseconds since `start` while `active`, updated once a second; undefined when there is no
+ * start or it isn't active. The interval runs only while something reads the result and it is active.
+ */
+export function createElapsed(start: () => number | undefined, active: () => boolean) {
+  const [now, setNow] = createSignal(Date.now());
+  const running = createMemo(() => (active() ? start() : undefined));
+  createEffect(running, (from) => {
+    if (from === undefined) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  });
+  return () => {
+    const from = running();
+    return from === undefined ? undefined : now() - from;
+  };
+}
+
+/** Whether the page runs on an Apple platform, where the send shortcut reads ⌘↵. jsdom reports no platform; it counts as Apple. */
+export function isApple(): boolean {
+  const platform = typeof navigator === "undefined" ? "" : navigator.platform;
+  return platform === "" || /Mac|iPhone|iPad|iPod/.test(platform);
+}

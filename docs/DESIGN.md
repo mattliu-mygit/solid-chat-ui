@@ -1,0 +1,250 @@
+# solid-chat design
+
+Plain Solid 2 components for an agent chat: the conversation list, messages, the live steps an agent
+takes, the composer, the queue of messages waiting to send, and permission prompts. Each app keeps
+its own state and talks to its own backend. The library draws what the app hands it and calls the
+app back when the user acts.
+
+Written 2026-12-07, before the code, from an inventory of the two first consumers: Whooper's Ask
+panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation view
+(`src/features/timeline/*`, `src/features/inspector/ApprovalCard.tsx`).
+
+## Decided by the user
+
+- Two consumers: Prompting Time's conversations (Devin, Codex, Claude) and Whooper's Ask.
+- Its own repository. It does not depend on `@prompting-time/ui`; it is themed through CSS variables.
+- Components only. No chat state, no runtime, no HTTP or stream connector.
+- Learn from assistant-ui, Vercel AI Elements, `@kitn.ai/ui`, and light-chat, and do not repeat what
+  the kitn prototype lost (see "Lessons from the kitn prototype").
+
+## Inventory
+
+### What both apps draw (the library's job)
+
+| Piece | Whooper Ask today | Prompting Time today |
+| --- | --- | --- |
+| Scrolling conversation | `.ask-panel-body`, scrolls, never follows new text | `.timeline-scroll`: follows the end while you are at it, stops when you scroll up, "Jump to latest" |
+| Your message | `p.ask-question`, bold | `article.timeline-message.user`, filled box at the right |
+| Agent's message | `div.ask-answer-text` with `Markdown`, "AI: Claude" line | `article.timeline-message.assistant`, author line, icon Copy |
+| Notices and failures in the list | — | `article.timeline-activity` (progress, lifecycle, notice, failure) |
+| Text still being written | `div.ask-partial` with `Markdown` | the message is replaced as it streams |
+| Steps the agent took | `ol.ask-steps`, one muted line per tool call | `ToolOperation`: title, Running/Succeeded/Failed, seconds, exit code, Show details; `ActivityGroup` folds finished ones: "3 completed operations" |
+| Working line | `AskingLine`: "Asking…", "still working" after 10 s, Stop with `Esc` beside it | "Loading activity…", "Compacting…" |
+| Error with Retry | "Failed: …" / "Interrupted: …" in red, Retry | `p.inline-error`, "Retry detail" |
+| Composer | `<form>`: textarea, ⌘↵ sends, button says Ask or Queue, ↑ in an empty box edits the last queued message | auto-growing `Textarea`, Enter sends, Shift+Enter newline, ⌘↵ also sends, IME-safe; Interrupt beside Send; reasons it can't send; extra selects, Preview, help |
+| Queue | `AskQueueList`: "Queued · 2", two-line rows that open on click, Send now / Edit / Remove, ⌘↵ saves an edit, Esc cancels, "Queue paused: why · Resume · Clear" | — |
+| Quote of what the question is about | `figure.ask-context` "Selected in src/x.go:18" + blockquote | — |
+| Empty conversation | hint paragraph | "No activity yet." |
+| Suggested questions | Explain this code's "Ask a follow-up" buttons | — |
+| Permission prompt | — | `ApprovalCard`: provider, operation, scope, details, Deny/Allow or Answer, a status line that takes the focus |
+
+### What stays in each app
+
+- **Whooper:** `createAsk` (panel state, selection quote, queued question from Explain), the
+  selection bar and Comment box, `saveDraft` and `codeAnchor` (draft comments on `path:line`), the
+  store's queue driver (`followUp`, `sendQueuedNow`, pause rules), ask statuses and Retry/Stop
+  calls, the rail, the resize handle and `askWidth.ts`, the Ask / PR tabs, the other-conversations
+  list, the panel-wide Esc (stop, else fold), the `Markdown` renderer from `@prompting-time/ui`.
+- **Prompting Time:** paging, refresh, approval paging and reconciliation, scroll-anchor restore when
+  older pages load, saved reading positions, grouping rules, lazy detail loading, provider routing,
+  thinking and context-budget selects, Preview, the interruption dialog, `Markdown` and `CopyButton`
+  from `@prompting-time/ui`, question fields inside approvals.
+
+## Lessons from the kitn prototype
+
+Each one is a requirement here:
+
+1. Code blocks keep Copy, Go highlighting, and the page's code theme: the library renders no
+   markdown and no code highlighting. Apps pass their renderer as children (`StreamingText`,
+   `Message`). `CodeBlock` only adds a header and Copy around code the app highlighted.
+2. ⌘↵ to send: `Composer`'s `sendKey` is `"enter"` or `"mod-enter"`.
+3. Live steps: `Steps` without a `summary` is always open. Folding is opt-in.
+4. Queue and Stop together: `Composer` shows Stop beside Send; neither disables the other.
+5. Newlines: the library never parses text. Plain text is drawn with `white-space: pre-wrap`.
+6. Labels never cut off: action buttons size to their label and wrap to the next line; no
+   icon-only round buttons unless the app asks (`CopyButton iconOnly`).
+7. Typing detection in the host: no shadow DOM. Every input is a plain element, so
+   `event.target` is the textarea.
+8. One Solid: `solid-js` and `@solidjs/web` are peer dependencies; nothing is bundled.
+
+## Components
+
+Every component spreads unknown props (`data-*`, `id`, `aria-*`) onto its root element and takes
+`class`. Labels are props with English defaults. Class names start with `sc-`.
+
+### `Thread`
+
+The scrolling conversation. Follows the end while the reader is at the end; scrolling up stops
+following and shows "Jump to latest"; reaching the end again resumes.
+
+```tsx
+<Thread label="Conversation" autoFollow initialFollowing ref={(t) => (thread = t)}
+        onFollowingChange={(on) => …} jumpLabel="Jump to latest">
+  …messages…
+</Thread>
+// ThreadHandle: { element, following(), follow(), scrollToEnd(), scrollTo(top) }
+```
+
+- The scroller is `role="log"` (`live={false}` makes it a plain labeled region), focusable, labeled.
+- `autoFollow` (default on) keeps the end in view when the content grows (a `ResizeObserver` on the
+  content). An app that scrolls itself, as Prompting Time does when older pages load, turns it off
+  and uses the handle.
+- Jump to latest moves the focus to the scroller, so the focus doesn't fall to the page when the
+  button disappears.
+
+### `Message`
+
+```tsx
+<Message role="user" | "assistant" | "system" author="Codex · Auth refactor" meta="AI: Claude"
+         time={iso} label="You message" context={<Quote …/>} headerActions={<CopyButton …/>}
+         actions={<button>Add as draft comment on config.go:18</button>}>
+  <Markdown content={answer} />
+</Message>
+```
+
+An `<article>` named by `label` (default "Your message" / "Assistant message" / "Notice"). The
+user's message sits at the end in a filled box (85% wide at most); the agent's is unboxed. `actions`
+is a wrapping row of full-width labels.
+
+### `StreamingText`
+
+```tsx
+<StreamingText streaming><Markdown content={partial} /></StreamingText>
+<StreamingText text={partial} />   // plain text, newlines kept
+```
+
+`aria-busy` while streaming, so screen readers wait for the text to settle. A static cursor (no
+blinking) sits after the last rendered text: a `MutationObserver` on the body finds the element that
+ends the text after every redraw, whatever the app's renderer drew. Children rather than a
+`render(text)` function, so the app's renderer is created once and only its `content` changes (a
+render function called per chunk would rebuild the Markdown tree and re-highlight code each time).
+
+### `Steps` and `Step`
+
+```tsx
+<Steps label="What the agent did so far">            // always open
+  <Step title="Reading diff.patch" />
+</Steps>
+<Steps label="Completed operations" summary="3 completed operations" note="Codex · Auth"
+       open={open()} onToggle={toggle} toggleLabel="Show 3 completed operations">
+  <li>…</li>
+</Steps>
+<Step as="div" title="pnpm test" mono status="Running" tone="running" startedAt={iso}
+      meta="Exit 1" open={o()} onToggle={…} detailLabel="details">…detail…</Step>
+```
+
+- `tone`: `running` (brighter text, live elapsed seconds when `startedAt` is set), `done`, `failed`
+  (the danger color plus the status word), `neutral`.
+- A fold's button says what's inside and how many; `aria-expanded` and `aria-controls` on it.
+- The details toggle reads "Show details" / "Hide details".
+
+### `StatusLine`
+
+```tsx
+<StatusLine label="Asking…" since={startedAt} slowAfter={10_000} elapsed>
+  <button>Stop <Kbd>Esc</Kbd></button>
+</StatusLine>
+```
+
+`role="status"` on the words only, so the buttons beside them aren't read with every update. After
+`slowAfter` ms since `since`: "Asking… still working". `elapsed` adds a ticking "· 12 s" that is
+hidden from screen readers (it would be announced every second otherwise).
+
+### `Composer`
+
+```tsx
+<Composer value={draft()} onInput={setDraft} onSubmit={send}
+          label="Message composer" fieldLabel="Message" placeholder="Ask about this PR"
+          sendKey="mod-enter" submitLabel="Queue" submitDisabled={!draft().trim()}
+          onStop={running() ? stop : undefined} stopLabel="Interrupt Codex"
+          disabled={submitting()} busy={submitting()} disabledReason="Codex can't be steered now."
+          top={<Quote …/>} notice={<p role="alert">…</p>} toolbar={<select …/>} footer={…}
+          fieldHidden={preview()} onKeyDown={(e) => { /* ↑ to edit the last queued */ }}
+          textareaRef={(el) => (box = el)} />
+```
+
+- The textarea grows with the text from `rows` lines to `--sc-composer-max-height`, then scrolls.
+- `sendKey="enter"`: Enter sends, Shift+Enter is a newline, ⌘/Ctrl+Enter also sends; nothing sends
+  while an IME is composing, and a held key doesn't send twice. `"mod-enter"`: only ⌘/Ctrl+Enter.
+- The submit button shows the key (`⌘↵`) when `keyHint` (default on for `mod-enter`).
+- `onKeyDown` runs first; if it calls `preventDefault()`, the composer does nothing with the key.
+- Stop and Send sit side by side; the app decides both labels and when each is enabled.
+
+### `Queue`
+
+```tsx
+<Queue items={[{ id: 1, text: "Why 18?" }]} paused={null | "" | "whooper ask refused"}
+       onResume={…} onClear={…} onSendNow={(id) => …} onRemove={(id) => …}
+       editing={editingId()} onEdit={(id) => …} onSaveEdit={(id, text) => …} onCancelEdit={…}
+       footer={<FeedbackLine …/>} />
+```
+
+"Queued · 2"; each row is cut to two lines until a click opens it (`aria-expanded`). The editor
+takes the focus with the caret at the end; ⌘↵ saves, Esc cancels and calls `preventDefault()` so a
+panel-level Esc doesn't also stop the running answer.
+
+### `ApprovalCard`
+
+```tsx
+<ApprovalCard title="Run pnpm test" source="Codex" scope="Workspace"
+              details={[{ term: "Requesting conversation", value: "Auth refactor" }]}
+              actions={<>…Deny… …Allow…</>} status={status()} statusRef={(el) => …}
+              data-approval-id={id}>
+  …operation detail, questions…
+</ApprovalCard>
+```
+
+Layout only: heading, metadata list, body, a wrapping actions row, and a focusable status line the
+app moves the focus to after responding. The response logic stays in the app.
+
+### `Quote`, `EmptyState`, `Suggestions`, `ErrorNotice`, `CodeBlock`, `CopyButton`, `Kbd`
+
+```tsx
+<Quote source="Selected in internal/cacheconfig/config.go:18">{text}</Quote>
+<EmptyState title="No activity yet.">Ask anything about this pull request…</EmptyState>
+<Suggestions label="Ask a follow-up" items={questions} onPick={(q) => ask(q)} render={(q) => <Inline text={q} />} />
+<ErrorNotice title="Failed:" onRetry={retry}>whooper ask gave no answer.</ErrorNotice>
+<CodeBlock code={source} language="go">{highlighted}</CodeBlock>
+<CopyButton text={answer} label="Copy message" iconOnly />
+<Kbd>⌘↵</Kbd>
+```
+
+- `ErrorNotice`: `role="alert"` on the words, Retry after them (not inside the alert).
+- `CodeBlock`: the language label, Copy, and the app's highlighted children, or plain code.
+- `CopyButton`: says "Copied" or "Couldn't copy" in a status; a copy that finishes after the text
+  changed (a streaming reply) says nothing.
+
+## Theming
+
+`styles.css` defines every `--sc-*` token on `:root` with zero specificity (`:where`), light by
+default, dark under `[data-theme="dark"]` or the system's dark setting unless
+`[data-theme="light"]`. A host restyles by setting the tokens, usually to its own variables, so its
+light/dark switch carries over. `themes/prompting-time.css` maps every token to
+`@prompting-time/ui`'s `--s-*` variables; both first consumers import it.
+
+Color has three meanings at most: danger (failed, beside the word "Failed"), accent (the primary
+button), and neutrals. Running work brightens the text instead of taking a color. The default
+themes keep text, muted text, and danger at 4.5:1 or more on the background and the surface
+(`src/theme.test.ts`).
+
+## Behavior rules (from the designing-ux skill)
+
+- Nothing opens on hover; folds and queue rows open on click or Enter.
+- No animation on keyboard or frequent actions. The only motion is a 150 ms fade on Jump to
+  latest, off under Reduce motion. The streaming cursor doesn't blink.
+- One name per concept, labels in plain words; every control has a visible label or `aria-label`.
+
+## Packaging
+
+- One ESM entry (`dist/index.js`) plus `dist/types`, and `styles.css` / `themes/*.css` as files.
+  Vite library mode compiles the JSX; `solid-js` and `@solidjs/web` stay external.
+- Peer dependencies `solid-js` and `@solidjs/web` `^2.0.1`; developed against exactly 2.0.1, with
+  `@solidjs/compiler` and `@solidjs/signals` pinned to 2.0.1 as the apps do.
+- No runtime dependencies.
+
+## Not in scope now
+
+A headless chat state model, connectors, attachments upload, message editing and branching,
+virtualized lists (both apps bound their lists: Prompting Time keeps at most five pages of 80; an
+Ask conversation is a few questions). Add virtualization when a consumer renders more than about
+500 rows at once.
