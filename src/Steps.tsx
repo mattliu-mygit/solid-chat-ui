@@ -73,8 +73,8 @@ export function Steps(props: StepsProps) {
 export type StepTone = "running" | "done" | "failed" | "neutral";
 
 export interface StepProps extends Omit<JSX.HTMLAttributes<HTMLLIElement>, "title" | "children" | "onToggle" | "ref"> {
-  /** The element: an <li> inside <Steps> (default), or a <div> where the app supplies the list item. */
-  as?: "li" | "div";
+  /** The element: an <li> inside <Steps> (default), or a <div> or <article> where the app supplies the list item. */
+  as?: "li" | "div" | "article";
   /** What the step did, such as "Reading diff.patch" or a command. */
   title: JSX.Element;
   /** The title in a code font, for commands and paths. */
@@ -87,9 +87,9 @@ export interface StepProps extends Omit<JSX.HTMLAttributes<HTMLLIElement>, "titl
   tone?: StepTone;
   /** When a running step started, for its live seconds. */
   startedAt?: TimeInput;
-  /** Small facts after the status, such as "4.2 s" or "Exit 1". */
+  /** Small facts after the status, such as "4.2 s" or "Exit 1"; give several as separate elements and they sit apart. */
   meta?: JSX.Element;
-  /** A line under the summary, such as "Preview truncated." */
+  /** Lines under the summary, such as "Preview truncated." */
   note?: JSX.Element;
   /** Whether the details show. With onToggle, the step has a Show details / Hide details button. */
   open?: boolean;
@@ -137,7 +137,7 @@ export function Step(props: StepProps) {
         </Show>
       </div>
       <Show when={props.note}>
-        <p class="sc-step-note">{props.note}</p>
+        <div class="sc-step-note">{props.note}</div>
       </Show>
       <Show when={props.open && props.children}>
         <div id={id} class="sc-step-detail">

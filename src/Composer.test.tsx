@@ -44,6 +44,8 @@ describe("Composer", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(fireEvent.keyDown(box, { key: "Enter", metaKey: true, shiftKey: true })).toBe(true);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
   });
 
   it("with sendKey mod-enter: Enter is a newline, ⌘↵ or Ctrl+Enter sends, and the button shows ⌘↵", () => {

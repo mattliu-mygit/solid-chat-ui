@@ -19,13 +19,15 @@
     "dist",
     "src/styles.css",
     "src/themes/*.css",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "vite build && tsc -p tsconfig.build.json",
     "gallery": "vite",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "check:gallery": "node scripts/check-gallery.mjs",
     "prepack": "npm run build"
   },
   "peerDependencies": {

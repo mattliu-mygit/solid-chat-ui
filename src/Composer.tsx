@@ -19,7 +19,7 @@ export interface ComposerProps {
   placeholder?: string;
   /** The box's height in lines before it grows. Default 2. */
   rows?: number;
-  /** enter: Enter sends, Shift+Enter is a newline, ⌘/Ctrl+Enter also sends. mod-enter: only ⌘/Ctrl+Enter sends. Default "enter". */
+  /** enter: Enter sends, ⌘/Ctrl+Enter also sends. mod-enter: only ⌘/Ctrl+Enter sends. Shift+Enter is always a newline. Default "enter". */
   sendKey?: SendKey;
   /** Show the send key inside the send button. Default: on for mod-enter. */
   keyHint?: boolean;
@@ -108,11 +108,12 @@ export function Composer(props: ComposerProps) {
   };
   const onKeyDown = (event: KeyboardEvent) => {
     props.onKeyDown?.(event);
-    if (event.defaultPrevented || event.key !== "Enter" || event.altKey) return;
+    // Shift+Enter, with or without ⌘, always types a newline, as native editing expects.
+    if (event.defaultPrevented || event.key !== "Enter" || event.altKey || event.shiftKey) return;
     // An IME confirms its text with Enter; that Enter isn't a send.
     if (event.isComposing || event.keyCode === 229) return;
     const mod = event.metaKey || event.ctrlKey;
-    if (mod || (sendKey() === "enter" && !event.shiftKey)) {
+    if (mod || sendKey() === "enter") {
       event.preventDefault();
       // A held key repeats; one press sends once.
       if (!event.repeat) submit();

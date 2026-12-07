@@ -164,8 +164,9 @@ hidden from screen readers (it would be announced every second otherwise).
 ```
 
 - The textarea grows with the text from `rows` lines to `--sc-composer-max-height`, then scrolls.
-- `sendKey="enter"`: Enter sends, Shift+Enter is a newline, ⌘/Ctrl+Enter also sends; nothing sends
-  while an IME is composing, and a held key doesn't send twice. `"mod-enter"`: only ⌘/Ctrl+Enter.
+- `sendKey="enter"`: Enter sends, ⌘/Ctrl+Enter also sends. `"mod-enter"`: only ⌘/Ctrl+Enter.
+  Shift+Enter (with or without ⌘) is always a newline; nothing sends while an IME is composing, and a
+  held key doesn't send twice.
 - The submit button shows the key (`⌘↵`) when `keyHint` (default on for `mod-enter`).
 - `onKeyDown` runs first; if it calls `preventDefault()`, the composer does nothing with the key.
 - Stop and Send sit side by side; the app decides both labels and when each is enabled.

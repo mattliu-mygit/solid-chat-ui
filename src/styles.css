@@ -92,13 +92,14 @@
   --sc-focus-width: 2px;
   /* Layout. */
   --sc-content-max: 48rem;
-  --sc-thread-padding: var(--sc-space-3);
   --sc-user-max: 85%;
   --sc-composer-max-height: 30vh;
-  --sc-composer-font-size: var(--sc-size-md);
+  /* Tokens that default to another token aren't set here: a var() in a custom property resolves where
+     it is declared, so a dark subtree would inherit :root's light value. Components read them as
+     var(--sc-x, var(--sc-default)): --sc-thread-padding (--sc-space-3), --sc-composer-font-size
+     (--sc-size-md), --sc-steps-font-size (--sc-size-sm), --sc-steps-color (--sc-text-muted). */
   --sc-quote-max-height: 8rem;
   --sc-detail-max-height: 20rem;
-  --sc-steps-font-size: var(--sc-size-sm);
   /* Motion: only Jump to latest fades in; nothing moves under Reduce motion. */
   --sc-duration: 150ms;
 }
@@ -231,7 +232,7 @@
 .sc-thread-scroll {
   flex: 1;
   min-block-size: 0;
-  padding: var(--sc-thread-padding);
+  padding: var(--sc-thread-padding, var(--sc-space-3));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -340,8 +341,8 @@
   gap: var(--sc-space-1);
   margin: 0;
   padding: 0;
-  color: var(--sc-text-muted);
-  font-size: var(--sc-steps-font-size);
+  color: var(--sc-steps-color, var(--sc-text-muted));
+  font-size: var(--sc-steps-font-size, var(--sc-size-sm));
   list-style: none;
   overflow-wrap: anywhere;
 }
@@ -418,6 +419,13 @@
   font-size: var(--sc-size-xs);
 }
 
+/* Several facts in meta, each its own element, sit apart like the summary's other parts. */
+.sc-step-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--sc-space-1) var(--sc-space-3);
+}
+
 /* Running work brightens instead of taking a color; red is for failures, beside the word. */
 .sc-step[data-tone="running"] {
   color: var(--sc-text);
@@ -435,7 +443,13 @@
   font-size: var(--sc-size-xs);
 }
 
+.sc-step-note > p {
+  margin: 0;
+}
+
 .sc-step-note {
+  display: grid;
+  gap: var(--sc-space-1);
   margin: 0;
   color: var(--sc-text-muted);
   font-size: var(--sc-size-xs);
@@ -506,7 +520,7 @@
   background: var(--sc-field-bg);
   color: var(--sc-text);
   font: inherit;
-  font-size: var(--sc-composer-font-size);
+  font-size: var(--sc-composer-font-size, var(--sc-size-md));
   line-height: var(--sc-leading);
   overflow-y: auto;
   resize: none;
@@ -553,13 +567,9 @@
   gap: var(--sc-space-2);
 }
 
+/* The toolbar's controls wrap in the same row as Stop and Send, which keep to the end. */
 .sc-composer-toolbar {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sc-space-2);
-  min-inline-size: 0;
+  display: contents;
 }
 
 .sc-composer-send {

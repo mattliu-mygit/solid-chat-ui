@@ -98,7 +98,7 @@ follows the last text, wherever your renderer put it. `cursor={false}` hides it.
 `tone` (`running`, `done`, `failed`, `neutral`): running steps get brighter text and, with
 `startedAt`, count seconds; failed status words use the danger color. With `onToggle`, a step has a
 Show details / Hide details button (`detailLabel` changes "details"). `noDetail` shows words such as
-"Details weren't captured" in its place. `as="div"` when the list item is your own.
+"Details weren't captured" in its place. `as="div"` or `as="article"` when the list item is your own.
 
 ### StatusLine
 
@@ -122,7 +122,7 @@ After `slowAfter` ms since `since` it reads "Asking… still working" (`slowText
 | Prop | Default | |
 | --- | --- | --- |
 | `value`, `onInput(text)`, `onSubmit()` | required | your app keeps the text |
-| `sendKey` | `"enter"` | `enter`: Enter sends, Shift+Enter is a newline, ⌘/Ctrl+Enter also sends. `mod-enter`: only ⌘/Ctrl+Enter sends. Never during IME composition or a key repeat |
+| `sendKey` | `"enter"` | `enter`: Enter sends, ⌘/Ctrl+Enter also sends. `mod-enter`: only ⌘/Ctrl+Enter sends. Shift+Enter is always a newline. Never during IME composition or a key repeat |
 | `keyHint` | on for `mod-enter` | show the key in the send button |
 | `submitLabel`, `submitDisabled` | `"Send"`, empty box | |
 | `onStop`, `stopLabel`, `stopDisabled` | | Stop beside Send. Neither disables the other, so messages can queue while an answer runs |
@@ -196,6 +196,11 @@ so your rule always wins.
 }
 ```
 
+A token you set to another `--sc-*` token resolves where you set it, so set such tokens on the element
+whose theme they should follow. The four layout tokens with defaults from other tokens
+(`--sc-thread-padding`, `--sc-composer-font-size`, `--sc-steps-font-size`, `--sc-steps-color`) are
+unset until you set them.
+
 Light is the default. Dark applies under `[data-theme="dark"]` on any ancestor, or with the system's
 dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps every token to
 `@prompting-time/ui`'s `--s-*` variables; copy it to map to another theme.
@@ -219,7 +224,7 @@ dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps eve
 | `--sc-space-1` … `--sc-space-4` | 4, 8, 12, 16 px |
 | `--sc-radius`, `--sc-border-width`, `--sc-control-height` | |
 | `--sc-content-max` | the conversation column's width |
-| `--sc-thread-padding`, `--sc-user-max`, `--sc-composer-max-height`, `--sc-composer-font-size`, `--sc-quote-max-height`, `--sc-detail-max-height`, `--sc-steps-font-size` | |
+| `--sc-thread-padding`, `--sc-user-max`, `--sc-composer-max-height`, `--sc-composer-font-size`, `--sc-quote-max-height`, `--sc-detail-max-height`, `--sc-steps-font-size`, `--sc-steps-color` | |
 | `--sc-duration` | Jump to latest's fade; nothing moves under Reduce motion |
 
 Color carries three meanings at most: danger, the accent, and neutrals. Running work brightens
@@ -232,6 +237,6 @@ npm install
 npm test                          # vitest: behavior, keys, ARIA, axe, theme contrast
 npm run typecheck
 npm run gallery                   # every component, light and dark: http://localhost:5190/gallery/index.html
-node scripts/check-gallery.mjs    # axe with color contrast, keyboard paths, in Chrome and WebKit
+npm run check:gallery             # axe with color contrast, keyboard paths, in Chrome and WebKit
 npm run build                     # dist/index.js and dist/types
 ```

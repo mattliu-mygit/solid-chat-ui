@@ -57,4 +57,10 @@ describe("default themes", () => {
       expect(contrast(theme["--sc-border-strong"], theme["--sc-field-bg"])).toBeGreaterThanOrEqual(2.2);
     });
   }
+
+  it("sets no token to another token, which would freeze :root's light value into dark subtrees", () => {
+    const declarations = [...css.matchAll(/^\s*(--sc-[\w-]+):\s*([^;]+);/gm)];
+    expect(declarations.length).toBeGreaterThan(40);
+    expect(declarations.filter(([, , value]) => value.includes("var(--sc-")).map(([, name]) => name)).toEqual([]);
+  });
 });
