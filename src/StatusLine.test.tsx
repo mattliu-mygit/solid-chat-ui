@@ -36,7 +36,7 @@ describe("StatusLine", () => {
     render(() => <StatusLine label="Thinking…" elapsed />);
     vi.advanceTimersByTime(3_000);
     flush();
-    const elapsed = screen.getByText("· 3 s");
+    const elapsed = screen.getByText(/· 3 s/);
     expect(elapsed).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByRole("status")).toHaveTextContent(/^Thinking…$/);
   });

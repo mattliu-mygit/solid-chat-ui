@@ -43,17 +43,20 @@ export function StatusLine(props: StatusLineProps) {
   const elapsed = createElapsed(start, () => !!props.elapsed);
   return (
     <div {...rest} class={["sc-status-line", props.class]}>
-      <span class="sc-status" role="status" aria-busy="true">
-        {props.label}
-        <Show when={slow()}> {props.slowText ?? "still working"}</Show>
+      <span class="sc-status-words">
+        <span class="sc-status" role="status" aria-busy="true">
+          {props.label}
+          <Show when={slow()}> {props.slowText ?? "still working"}</Show>
+        </span>
+        <Show when={elapsed()}>
+          {(ms) => (
+            <span class="sc-status-elapsed" aria-hidden="true">
+              {" · "}
+              {formatElapsed(ms())}
+            </span>
+          )}
+        </Show>
       </span>
-      <Show when={elapsed()}>
-        {(ms) => (
-          <span class="sc-status-elapsed" aria-hidden="true">
-            · {formatElapsed(ms())}
-          </span>
-        )}
-      </Show>
       <Show when={props.children}>
         <span class="sc-status-actions">{props.children}</span>
       </Show>

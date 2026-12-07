@@ -39,6 +39,17 @@ describe("StreamingText", () => {
     expect(screen.getByText("first")).toBeInTheDocument();
   });
 
+  it("puts the cursor after text that follows inline code, not inside the code", () => {
+    const container = render(() => (
+      <StreamingText>
+        <p>
+          Three places read <code>cache.New</code> takes
+        </p>
+      </StreamingText>
+    ));
+    expect(container.querySelector("[data-sc-cursor]")!.tagName).toBe("P");
+  });
+
   it("has no cursor when the app turns it off", () => {
     const container = render(() => <StreamingText text="x" cursor={false} />);
     expect(container.querySelector("[data-sc-cursor]")).toBeNull();

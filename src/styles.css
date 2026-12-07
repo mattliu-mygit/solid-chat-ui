@@ -2,7 +2,7 @@
    Every token is set on :root with zero specificity (:where), so a host overrides one by setting it
    on :root or any ancestor, usually to its own variable: --sc-text: var(--my-text). Light by default;
    dark under [data-theme="dark"] on any ancestor, or the system's dark setting unless
-   [data-theme="light"]. docs/TOKENS.md lists them. */
+   [data-theme="light"]. README.md lists them. */
 
 :where(:root),
 :where([data-theme="light"]) {
@@ -466,7 +466,7 @@
   font-size: var(--sc-size-sm);
 }
 
-.sc-status {
+.sc-status-words {
   min-inline-size: 0;
 }
 
