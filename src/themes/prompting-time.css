@@ -1,5 +1,5 @@
 /* The --sc-* tokens as @prompting-time/ui's Sigil theme draws them: import after
-   "@mattliu-mygit/solid-chat/styles.css" on a page that loads "@prompting-time/ui/styles.css".
+   "solid-chat-ui/styles.css" on a page that loads "@prompting-time/ui/styles.css".
    Every value is one of Sigil's --s-* variables, so Prompting Time's light and dark switch
    (data-theme on the root) carries over. A host with another theme copies this file and points the
    tokens at its own variables. */

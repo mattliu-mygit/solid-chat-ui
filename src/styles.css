@@ -1,4 +1,4 @@
-/* @mattliu-mygit/solid-chat: the --sc-* tokens and the components' styles.
+/* solid-chat-ui: the --sc-* tokens and the components' styles.
    Every token is set on :root with zero specificity (:where), so a host overrides one by setting it
    on :root or any ancestor, usually to its own variable: --sc-text: var(--my-text). Light by default;
    dark under [data-theme="dark"] on any ancestor, or the system's dark setting unless

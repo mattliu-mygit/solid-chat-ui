@@ -1,4 +1,4 @@
-# solid-chat
+# solid-chat-ui
 
 Plain Solid 2 components for an agent chat: the scrolling conversation, messages, the live steps an
 agent takes, a working line, the composer, the queue of messages waiting to send, and permission
@@ -15,13 +15,13 @@ Design notes and the reasoning behind each component: [docs/DESIGN.md](docs/DESI
 ## Install
 
 ```sh
-npm install @mattliu-mygit/solid-chat
+npm install solid-chat-ui
 ```
 
 ```ts
-import "@mattliu-mygit/solid-chat/styles.css";
+import "solid-chat-ui/styles.css";
 // On a page that uses @prompting-time/ui, after its styles:
-import "@mattliu-mygit/solid-chat/themes/prompting-time.css";
+import "solid-chat-ui/themes/prompting-time.css";
 ```
 
 ## Components

@@ -1,4 +1,4 @@
-# solid-chat design
+# solid-chat-ui design
 
 Plain Solid 2 components for an agent chat: the conversation list, messages, the live steps an agent
 takes, the composer, the queue of messages waiting to send, and permission prompts. Each app keeps

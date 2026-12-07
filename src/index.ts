@@ -1,5 +1,5 @@
-// @mattliu-mygit/solid-chat: plain Solid 2 components for an agent chat. Import
-// "@mattliu-mygit/solid-chat/styles.css" once per page; restyle through the --sc-* variables.
+// solid-chat-ui: plain Solid 2 components for an agent chat. Import
+// "solid-chat-ui/styles.css" once per page; restyle through the --sc-* variables.
 export { ApprovalCard, type ApprovalCardProps } from "./ApprovalCard";
 export { CodeBlock, type CodeBlockProps } from "./CodeBlock";
 export { Composer, type ComposerProps, type SendKey } from "./Composer";
