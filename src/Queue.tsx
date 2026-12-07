@@ -3,13 +3,13 @@ import type { JSX } from "@solidjs/web";
 import { Kbd } from "./Kbd";
 import { isApple } from "./time";
 
-export interface QueueItem {
-  id: string | number;
+export interface QueueItem<Id extends string | number = string | number> {
+  id: Id;
   text: string;
 }
 
-export interface QueueProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "children"> {
-  items: readonly QueueItem[];
+export interface QueueProps<Id extends string | number = string | number> extends Omit<JSX.HTMLAttributes<HTMLElement>, "children"> {
+  items: readonly QueueItem<Id>[];
   /** The section's accessible name. Default "Queued messages". */
   label?: string;
   /** The heading over the rows. Default "Queued · 2". */
@@ -23,13 +23,13 @@ export interface QueueProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "child
   onResume?(): void;
   onClear?(): void;
   /** Sends this one next. Without it, rows have no Send now. */
-  onSendNow?(id: QueueItem["id"]): void;
+  onSendNow?(id: Id): void;
   sendNowDisabled?: boolean;
-  onRemove(id: QueueItem["id"]): void;
+  onRemove(id: Id): void;
   /** The row whose editor is open; the app keeps it, as its queue may wait while one is edited. */
-  editing?: QueueItem["id"] | null;
-  onEdit(id: QueueItem["id"]): void;
-  onSaveEdit(id: QueueItem["id"], text: string): void;
+  editing?: Id | null;
+  onEdit(id: Id): void;
+  onSaveEdit(id: Id, text: string): void;
   onCancelEdit(): void;
   /** The editor's accessible name. Default "Queued message". */
   editLabel?: string;
@@ -41,10 +41,10 @@ export interface QueueProps extends Omit<JSX.HTMLAttributes<HTMLElement>, "child
  * Messages waiting to send, under the conversation: "Queued · 2", each row cut to two lines until a
  * click shows it whole, with Send now, Edit, and Remove. A paused queue says why, with Resume and Clear.
  */
-export function Queue(props: QueueProps) {
+export function Queue<Id extends string | number>(props: QueueProps<Id>) {
   const rest = omit(props, "items", "label", "heading", "paused", "pausedText", "pausedPrefix", "onResume", "onClear", "onSendNow", "sendNowDisabled", "onRemove", "editing", "onEdit", "onSaveEdit", "onCancelEdit", "editLabel", "footer", "class");
-  const [whole, setWhole] = createSignal<ReadonlySet<QueueItem["id"]>>(new Set());
-  const toggle = (id: QueueItem["id"]) =>
+  const [whole, setWhole] = createSignal<ReadonlySet<Id>>(new Set());
+  const toggle = (id: Id) =>
     setWhole((ids) => {
       const next = new Set(ids);
       if (!next.delete(id)) next.add(id);

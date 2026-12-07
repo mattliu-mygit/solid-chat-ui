@@ -98,6 +98,7 @@
   --sc-composer-font-size: var(--sc-size-md);
   --sc-quote-max-height: 8rem;
   --sc-detail-max-height: 20rem;
+  --sc-steps-font-size: var(--sc-size-sm);
   /* Motion: only Jump to latest fades in; nothing moves under Reduce motion. */
   --sc-duration: 150ms;
 }
@@ -299,7 +300,11 @@
   margin-inline-start: auto;
 }
 
+/* A reply can hold several parts (steps, the text so far, a working line), spaced like paragraphs. */
 .sc-message-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sc-space-2);
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -336,7 +341,7 @@
   margin: 0;
   padding: 0;
   color: var(--sc-text-muted);
-  font-size: var(--sc-size-sm);
+  font-size: var(--sc-steps-font-size);
   list-style: none;
   overflow-wrap: anywhere;
 }

@@ -219,7 +219,7 @@ dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps eve
 | `--sc-space-1` … `--sc-space-4` | 4, 8, 12, 16 px |
 | `--sc-radius`, `--sc-border-width`, `--sc-control-height` | |
 | `--sc-content-max` | the conversation column's width |
-| `--sc-thread-padding`, `--sc-user-max`, `--sc-composer-max-height`, `--sc-composer-font-size`, `--sc-quote-max-height`, `--sc-detail-max-height` | |
+| `--sc-thread-padding`, `--sc-user-max`, `--sc-composer-max-height`, `--sc-composer-font-size`, `--sc-quote-max-height`, `--sc-detail-max-height`, `--sc-steps-font-size` | |
 | `--sc-duration` | Jump to latest's fade; nothing moves under Reduce motion |
 
 Color carries three meanings at most: danger, the accent, and neutrals. Running work brightens
