@@ -29,6 +29,25 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
     typed while the agent runs instead of refusing it; the queue has Remove and Send now.
   - Still components only: `ChatView` holds no messages and no runtime.
 
+## Follow the frontier agents
+
+When a chat behavior is in question, do what the newest agent products agree on, and when they
+split, follow the majority and the newer change. Checked 2026-12-08:
+
+| Behavior | Codex | Claude Code | Cursor (Grok Build) | This library |
+| --- | --- | --- | --- | --- |
+| Enter while the agent works | steers: added to the running turn after its next tool call | queues | steers since 3.25 (at the next tool call) | steers (`onSteer`) |
+| Queue while it works | Tab | Enter | Tab | Tab (`onQueue`) |
+| Stop with messages queued | puts them back in the composer, unsent | sends them next | keeps them unsent; a follow-up can go first | holds the queue: "Queue paused", Resume or Send now |
+| Send a queued message now | Esc interrupts and sends pending steers | Ctrl+Enter | Send now, or Enter twice | Send now on the row |
+
+Sources: [Codex steer](https://github.com/openai/codex/issues/10690), [Codex interrupt restore](https://github.com/openai/codex/blob/31519549/codex-rs/tui/src/chatwidget/input_restore.rs),
+[Claude Code interactive mode](https://code.claude.com/docs/en/interactive-mode),
+[Cursor queue](https://forum.cursor.com/t/it-is-unclear-how-to-revive-current-request-if-i-already-have-queued-chats/155801),
+[Cursor queue vs steer](https://www.cuestash.com/guides/queue-messages-in-cursor-agent).
+Steering inside a running turn needs the agent's support (Codex's `turn/steer`, ACP version 2's
+prompts during active work); over ACP version 1 an app can only stop the turn and send next.
+
 ## Inventory
 
 ### What both apps draw (the library's job)
