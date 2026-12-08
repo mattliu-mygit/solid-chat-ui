@@ -16,6 +16,18 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
 - Components only. No chat state, no runtime, no HTTP or stream connector.
 - Learn from assistant-ui, Vercel AI Elements, `@kitn.ai/ui`, and light-chat, and do not repeat what
   the kitn prototype lost (see "Lessons from the kitn prototype").
+- 2026-12-08: a `ChatView` composite, and steering and queueing in `Composer`, for Prompting
+  Time, Whooper's Ask, and a third consumer, Monopole's hill-climb chat. Built here, borrowing
+  ideas rather than code:
+  - [Codex CLI](https://github.com/openai/codex/issues/10690): while the agent works, Enter steers
+    (sends now, into the current turn) and Tab queues (sends after the turn), with a hint under the
+    box, "Enter steers · Tab queues". Codex's Esc that interrupts and sends a pending steer is left
+    out.
+  - [assistant-ui's ExternalStoreRuntime](https://www.assistant-ui.com/docs/runtimes/custom/external-store):
+    the app owns the messages, and features turn on by which callbacks it passes.
+  - [UISet's chat kit](https://uiset.dev/docs/kits/chat): a composer with `onQueue` queues what is
+    typed while the agent runs instead of refusing it; the queue has Remove and Send now.
+  - Still components only: `ChatView` holds no messages and no runtime.
 
 ## Inventory
 
@@ -170,6 +182,35 @@ hidden from screen readers (it would be announced every second otherwise).
 - The submit button shows the key (`⌘↵`) when `keyHint` (default on for `mod-enter`).
 - `onKeyDown` runs first; if it calls `preventDefault()`, the composer does nothing with the key.
 - Stop and Send sit side by side; the app decides both labels and when each is enabled.
+- Steering and queueing (2026-12-08), capability-based: `running` plus the handlers the app passes
+  decide what the send key and the primary button do. With `onSteer` and `onQueue`, Enter steers,
+  Tab queues (only with text, so an empty box's Tab still moves the focus), and the buttons read
+  Queue, Steer. With only `onQueue`, Enter and the one button queue; with only `onSteer`, they
+  steer; with neither, or when not running, everything sends as before, so existing apps don't
+  change. The primary button always does what the send key does. Queueing needs only text, so
+  `submitDisabled` ("Codex can't be steered now") leaves Queue on. `runningHint` sits under the box
+  while running with text and describes the box.
+
+### `ChatView`
+
+```tsx
+<ChatView items={items()} itemKey={(i) => i.seq} renderItem={(item, context) => …}
+          streaming={(i) => …} empty={<EmptyState …/>}
+          status={{ label: "Codex is working…", attention: { text: "2 requests waiting", onJump } }}
+          queue={{ items, onSendNow, onRemove, editing, onEdit, onSaveEdit, onCancelEdit }}
+          thread={{ label: "Conversation", autoFollow, ref }}
+          value={draft()} onInput={setDraft} onSubmit={send} running onSteer={…} onQueue={…} onStop={…} />
+```
+
+- Thread, items, then under the scroller a working line (with an optional attention button), the
+  Queue while it has items, and the Composer. The parts under the scroller stay in view while the
+  reader scrolls up, as in Monopole.
+- Items are drawn with `For` keyed by `itemKey`, so a refresh with new copies keeps each element.
+  `renderItem` gets an accessor, so a new copy under the same key (streamed text, a step's status)
+  updates the element in place instead of rebuilding it.
+- The composer's props are flat on ChatView rather than one `composer` object: an object literal is
+  rebuilt on every keystroke, and with it every element inside it, such as an alert notice.
+- No state of its own; the Composer and Queue keep only the transient UI state they kept before.
 
 ### `Queue`
 

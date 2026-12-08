@@ -1,6 +1,7 @@
 // solid-chat-ui: plain Solid 2 components for an agent chat. Import
 // "solid-chat-ui/styles.css" once per page; restyle through the --sc-* variables.
 export { ApprovalCard, type ApprovalCardProps } from "./ApprovalCard";
+export { ChatView, type ChatItemContext, type ChatViewProps, type ChatViewQueue, type ChatViewStatus, type ChatViewThread } from "./ChatView";
 export { CodeBlock, type CodeBlockProps } from "./CodeBlock";
 export { Composer, type ComposerProps, type SendKey } from "./Composer";
 export { CopyButton, type CopyButtonProps } from "./CopyButton";

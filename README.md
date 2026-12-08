@@ -1,8 +1,8 @@
 # solid-chat-ui
 
 Plain Solid 2 components for an agent chat: the scrolling conversation, messages, the live steps an
-agent takes, a working line, the composer, the queue of messages waiting to send, and permission
-prompts. Your app keeps the conversation state and talks to its own backend; the components draw
+agent takes, a working line, the composer, the queue of messages waiting to send, permission
+prompts, and ChatView, which puts them together. Your app keeps the conversation state and talks to its own backend; the components draw
 what you pass and call you back when the user acts.
 
 - Solid 2 (`solid-js` and `@solidjs/web` 2.0.1 or later) as peer dependencies. No other dependencies.
@@ -26,8 +26,47 @@ import "solid-chat-ui/themes/prompting-time.css";
 
 ## Components
 
-Every component takes `class` and passes `id`, `data-*`, and `aria-*` props to its root element.
-Labels are props with English defaults.
+Every component takes `class` and passes `id`, `data-*`, and `aria-*` props to its root element
+(ChatView passes `class` and `id`; its other props go to its parts). Labels are props with English
+defaults.
+
+### ChatView
+
+A whole chat in one component: the conversation of your items, a working line with a button to what
+waits for the user, the queue, and the composer. It keeps no messages. You pass the items and the
+handlers, and the handlers you pass turn features on: `onSteer` and `onQueue` for the composer,
+`onSendNow` for the queue.
+
+```tsx
+<ChatView
+  items={chat().items}
+  itemKey={(item) => item.seq}
+  renderItem={(item, context) => <Entry item={item()} streaming={context.streaming} />}
+  streaming={(item) => item.seq === lastSeq() && running()}
+  empty={<EmptyState title="What do you want to change?" />}
+  status={{ label: doing(), attention: waiting() ? { text: `${waiting()} requests waiting`, onJump: showWaiting } : null }}
+  queue={{ items: queued(), onSendNow: steerQueued, onRemove: remove, editing: editing(), onEdit: setEditing, onSaveEdit: save, onCancelEdit: () => setEditing(null) }}
+  value={draft()} onInput={setDraft} onSubmit={send}
+  running={running()} onSteer={steer} onQueue={enqueue}
+  onStop={running() ? stop : undefined}
+/>
+```
+
+| Prop | Default | |
+| --- | --- | --- |
+| `items`, `itemKey(item)`, `renderItem(item, context)` | required | the conversation. Items are kept by key, so a refresh that hands new copies keeps each item's element, focus, and open folds. `item` is an accessor: read `item()` in JSX, and a new copy under the same key updates the element in place |
+| `streaming(item)` | | whether an item is still being written; `renderItem` reads it as `context.streaming`, in JSX (destructuring it reads it once) |
+| `empty` | | in the conversation while there are no items |
+| `status` | | `{ label, since, slowAfter, slowText, elapsed, attention }`: the working line under the conversation while `label` isn't null. `attention: { text, onJump }` adds a button such as "2 requests waiting" |
+| `queue` | | the Queue's props; it shows under the working line while `items` isn't empty |
+| `thread` | | `{ label, autoFollow, initialFollowing, onFollowingChange, jumpLabel, live, onScroll, contentClass, ref }` for the Thread; `label` defaults to "Conversation" |
+| the Composer's props | | each its own prop, passed through: `value`, `onInput`, `onSubmit`, `running`, `onSteer`, `onQueue`, `onStop`, `notice`, `toolbar`, … |
+
+The composer's props sit flat on ChatView, not in one object, so a keystroke changes only `value`.
+A `composer={{ … }}` object would be rebuilt with every keystroke, and every element inside it with
+it, such as a notice that is an alert. The working line, queue, and composer sit under the
+scroller, so they stay in view while the reader scrolls up. For history that loads older pages,
+set `thread={{ autoFollow: false, ref }}` and place the reading position with the handle.
 
 ### Thread
 
@@ -124,8 +163,11 @@ After `slowAfter` ms since `since` it reads "Asking… still working" (`slowText
 | `value`, `onInput(text)`, `onSubmit()` | required | your app keeps the text |
 | `sendKey` | `"enter"` | `enter`: Enter sends, ⌘/Ctrl+Enter also sends. `mod-enter`: only ⌘/Ctrl+Enter sends. Shift+Enter is always a newline. Never during IME composition or a key repeat |
 | `keyHint` | on for `mod-enter` | show the key in the send button |
-| `submitLabel`, `submitDisabled` | `"Send"`, empty box | |
+| `submitLabel`, `submitDisabled` | `"Send"`, empty box | `submitDisabled` also turns steering off, not queueing |
 | `onStop`, `stopLabel`, `stopDisabled` | | Stop beside Send. Neither disables the other, so messages can queue while an answer runs |
+| `running`, `onSteer()`, `onQueue()` | | while the agent works, steer (send now, into the current turn) or queue (send after the turn); see below |
+| `steerLabel`, `queueLabel` | `"Steer"`, `"Queue"` | |
+| `runningHint` | `"Enter steers · Tab queues"`, or the part that applies | under the box while running with text; it describes the box. `""` hides it |
 | `label`, `fieldLabel`, `placeholder`, `rows` | `"Message composer"`, `"Message"`, , `2` | |
 | `disabled`, `busy`, `inert` | | |
 | `disabledReason` | | why sending is off, under the box, which it describes |
@@ -135,6 +177,24 @@ After `slowAfter` ms since `since` it reads "Asking… still working" (`slowText
 | `textareaRef(el)` | | |
 
 The box grows with its text up to `--sc-composer-max-height`, then scrolls.
+
+While `running`, the handlers you pass decide what the send key (by `sendKey`) and the send button do:
+
+| While running, you pass | Send key and send button | Tab | Buttons |
+| --- | --- | --- | --- |
+| `onSteer` and `onQueue` | steer | queues, when the box has text | Queue, Steer |
+| `onQueue` | queue | moves the focus | Queue |
+| `onSteer` | steer | moves the focus | Steer |
+| neither | send, as when not running | moves the focus | Send |
+
+Shift+Tab always moves the focus back. Nothing steers or queues during IME composition or from a
+held key. Queueing needs only text, so Queue stays on while `submitDisabled` turns steering off.
+
+```tsx
+<Composer value={draft()} onInput={setDraft} onSubmit={send}
+          running={running()} onSteer={steer} onQueue={enqueue} steerLabel="Steer Codex"
+          onStop={running() ? stop : undefined} />
+```
 
 ### Queue
 

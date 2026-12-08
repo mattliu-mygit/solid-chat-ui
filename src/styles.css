@@ -543,7 +543,8 @@
   color: var(--sc-disabled-text);
 }
 
-.sc-composer-reason {
+.sc-composer-reason,
+.sc-composer-hint {
   margin: 0;
   color: var(--sc-text-muted);
   font-size: var(--sc-size-xs);
@@ -648,6 +649,51 @@
 .sc-queued-edit {
   display: grid;
   gap: var(--sc-space-1);
+}
+
+/* ChatView: the conversation fills the height; the working line, queue, and composer sit under it
+   in the conversation's column. */
+
+.sc-chat-view {
+  display: flex;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  color: var(--sc-text);
+}
+
+.sc-chat-dock,
+.sc-chat-view > .sc-composer {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: calc(var(--sc-content-max) + 2 * var(--sc-thread-padding, var(--sc-space-3)));
+  margin-inline: auto;
+  padding-inline: var(--sc-thread-padding, var(--sc-space-3));
+}
+
+.sc-chat-dock {
+  display: grid;
+  gap: var(--sc-space-2);
+  padding-block: var(--sc-space-2) 0;
+}
+
+.sc-chat-view > .sc-composer {
+  padding-block: var(--sc-space-2) var(--sc-thread-padding, var(--sc-space-3));
+}
+
+.sc-chat-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-2);
+}
+
+.sc-chat-status > .sc-status-line {
+  flex: 1 1 auto;
+}
+
+.sc-chat-attention {
+  margin-inline-start: auto;
 }
 
 /* Quote */

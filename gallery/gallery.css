@@ -52,6 +52,13 @@ body {
   border-block-start: 1px solid var(--sc-border);
 }
 
+.g-chat-view {
+  block-size: 640px;
+  border: 1px solid var(--sc-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
 .g-md p {
   margin: 0 0 8px;
 }

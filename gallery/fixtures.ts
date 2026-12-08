@@ -21,6 +21,10 @@ export const STREAM = `Three places read it. \`cache.New\` takes it as the defau
 
 None of them read it before \`init\` runs.`;
 
+export const CODEX_STREAM = `\`uploadWithRetry\` reads \`maxAttempts\` from the request options, and \`createUploader\` passes \`{}\` when the caller sets none, so \`maxAttempts\` is \`undefined\` and the loop's \`attempt < maxAttempts\` is false after the first try.
+
+The fix is a default of 3 in \`createUploader\`. I'll run the upload tests once you allow it.`;
+
 export const GO = `package cacheconfig
 
 import "time"

@@ -61,6 +61,16 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await page.keyboard.press("Enter");
   if ((await fold.getAttribute("aria-expanded")) !== "false") fail(`${name}: Enter didn't fold the steps`);
   await page.keyboard.press("Enter");
+  // ChatView while Codex works: Tab queues the message and keeps the focus in the box; Enter steers
+  // it into the conversation.
+  const codex = light.getByRole("textbox", { name: "Message to Codex" });
+  await codex.fill("Check the timeout too");
+  await codex.press("Tab");
+  if (!(await light.getByRole("button", { name: "Check the timeout too" }).isVisible())) fail(`${name}: Tab didn't queue the message to Codex`);
+  if ((await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) !== "Message to Codex") fail(`${name}: Tab moved the focus out of the box instead of queueing`);
+  await codex.fill("Skip the flaky test");
+  await codex.press("Enter");
+  if (!(await light.getByRole("article", { name: "Your message" }).filter({ hasText: "Skip the flaky test" }).isVisible())) fail(`${name}: Enter didn't steer the message into the conversation`);
   // Action labels keep their whole text.
   const action = light.getByRole("button", { name: "Add as draft comment on config.go:18" });
   const cut = await action.evaluate((el) => el.scrollWidth > el.clientWidth + 1);

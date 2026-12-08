@@ -118,6 +118,100 @@ describe("Composer", () => {
     expect(box.style.height).toBe("62px");
   });
 
+  it("while running with onSteer and onQueue: Enter steers, Tab queues, Steer sits beside Queue, and a hint under the box says so", async () => {
+    const onSteer = vi.fn();
+    const onQueue = vi.fn();
+    const { box, type, onSubmit } = setup({ running: true, onSteer, onQueue });
+    expect(screen.queryByText("Enter steers · Tab queues")).toBeNull();
+    type("Try the other config file");
+    expect(screen.getByText("Enter steers · Tab queues")).toBeInTheDocument();
+    expect(box).toHaveAccessibleDescription("Enter steers · Tab queues");
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(false);
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(false);
+    expect(onQueue).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    expect(onQueue).toHaveBeenCalledTimes(2);
+    expect(onSteer).toHaveBeenCalledTimes(2);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it("while running, Tab moves the focus as usual without text, with Shift, or with ⌘, and neither an IME's key nor a held key steers or queues", () => {
+    const onSteer = vi.fn();
+    const onQueue = vi.fn();
+    const { box, type } = setup({ running: true, onSteer, onQueue });
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(true);
+    type("x");
+    expect(fireEvent.keyDown(box, { key: "Tab", shiftKey: true })).toBe(true);
+    expect(fireEvent.keyDown(box, { key: "Tab", metaKey: true })).toBe(true);
+    expect(fireEvent.keyDown(box, { key: "Tab", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(box, { key: "Enter", isComposing: true })).toBe(true);
+    expect(fireEvent.keyDown(box, { key: "Enter", keyCode: 229 })).toBe(true);
+    expect(fireEvent.keyDown(box, { key: "Tab", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(box, { key: "Enter", repeat: true })).toBe(false);
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onQueue).not.toHaveBeenCalled();
+  });
+
+  it("while running with only onQueue: Enter and the one button queue, and Tab moves the focus", () => {
+    const onQueue = vi.fn();
+    const { box, type, onSubmit } = setup({ running: true, onQueue });
+    type("Does a test read it?");
+    expect(screen.getByText("Enter queues")).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onQueue).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(true);
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Queue" }));
+    expect(onQueue).toHaveBeenCalledTimes(2);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("while running with only onSteer: Enter steers under the app's label, and Tab moves the focus", () => {
+    const onSteer = vi.fn();
+    const { box, type } = setup({ running: true, onSteer, steerLabel: "Steer Codex" });
+    type("Stop editing tests");
+    expect(screen.getByText("Enter steers")).toBeInTheDocument();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(true);
+    expect(screen.getByRole("button", { name: "Steer Codex" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+  });
+
+  it("queues while steering is off, follows sendKey in the hint, and takes the app's hint", () => {
+    const onSteer = vi.fn();
+    const onQueue = vi.fn();
+    const { box } = setup({ running: true, onSteer, onQueue, submitDisabled: true, sendKey: "mod-enter" }, "Is 18 documented?");
+    expect(screen.getByText("⌘↵ steers · Tab queues")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Steer ⌘↵" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    expect(fireEvent.keyDown(box, { key: "Enter" })).toBe(true);
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
+    expect(onSteer).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Tab" });
+    expect(onQueue).toHaveBeenCalledTimes(1);
+    const second = setup({ running: true, onSteer, onQueue, runningHint: "Enter steers Codex now", fieldLabel: "Second" }, "x");
+    expect(second.box).toHaveAccessibleDescription("Enter steers Codex now");
+  });
+
+  it("when not running, steer and queue handlers change nothing: Enter sends, Tab moves the focus, and no hint shows", () => {
+    const onSteer = vi.fn();
+    const onQueue = vi.fn();
+    const { box, type, onSubmit } = setup({ running: false, onSteer, onQueue });
+    type("Why 18?");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(true);
+    expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+    expect(screen.queryByText(/steers|queues/)).toBeNull();
+    expect(onSteer).not.toHaveBeenCalled();
+    expect(onQueue).not.toHaveBeenCalled();
+  });
+
   it("hands the textarea to the app and marks itself busy and inert when asked", () => {
     let field: HTMLTextAreaElement | undefined;
     render(() => <Composer value="" onInput={() => {}} onSubmit={() => {}} busy inert textareaRef={(el) => (field = el)} />);

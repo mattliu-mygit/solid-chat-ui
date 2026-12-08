@@ -1,7 +1,8 @@
 import { render, type JSX } from "@solidjs/web";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, onSettled, Show, untrack, type Accessor } from "solid-js";
 import {
   ApprovalCard,
+  ChatView,
   CodeBlock,
   Composer,
   CopyButton,
@@ -17,11 +18,13 @@ import {
   StreamingText,
   Suggestions,
   Thread,
+  type ChatItemContext,
   type QueueItem,
+  type StepTone,
 } from "../src";
 import "../src/styles.css";
 import "./gallery.css";
-import { ANSWER, GO, QUOTE, STREAM, TOOL_STEPS } from "./fixtures";
+import { ANSWER, CODEX_STREAM, GO, QUOTE, STREAM, TOOL_STEPS } from "./fixtures";
 
 /** The gallery's stand-in for an app's Markdown: paragraphs, inline code, and fenced Go blocks. */
 function Markdown(props: { content: string }) {
@@ -144,6 +147,143 @@ function Chat() {
   );
 }
 
+/** One conversation item of the Codex demo, as an app keeps it. */
+type CodexItem = { id: string; kind: "user" | "agent" | "tool" | "permission"; text: string; status?: string; tone?: StepTone };
+
+/**
+ * ChatView while Codex works: a streaming answer, a tool step, a permission request with a button
+ * to it in the working line, a queue, and a composer where Enter steers and Tab queues. The demo
+ * keeps every item and handler, as an app does.
+ */
+function CodexChat(props: { mode: "light" | "dark" }) {
+  const started = Date.now() - 12_000;
+  const [chars, setChars] = createSignal(60);
+  const [running, setRunning] = createSignal(true);
+  const [answered, setAnswered] = createSignal<string | null>(null);
+  const [sent, setSent] = createSignal<CodexItem[]>([]);
+  const [draft, setDraft] = createSignal("Also check the timeout");
+  const [queue, setQueue] = createSignal<QueueItem[]>([{ id: 1, text: "Then summarize what changed in upload.ts" }]);
+  const [editing, setEditing] = createSignal<QueueItem["id"] | null>(null);
+  let next = 2;
+  onSettled(() => {
+    const timer = setInterval(() => {
+      if (running()) setChars((n) => (n >= CODEX_STREAM.length ? 60 : n + 24));
+    }, 900);
+    return () => clearInterval(timer);
+  });
+  // New copies on each change; ChatView keeps each element by id and updates the text in place.
+  const items = (): CodexItem[] => [
+    { id: "u1", kind: "user", text: "Why do upload retries stop after one attempt?" },
+    { id: "t1", kind: "tool", text: "rg -n maxAttempts src/", status: "Succeeded", tone: "done" },
+    { id: "p1", kind: "permission", text: "Run pnpm test --filter upload" },
+    { id: "a1", kind: "agent", text: CODEX_STREAM.slice(0, chars()) },
+    ...sent(),
+  ];
+  const approvalId = () => `${props.mode}-codex-approval`;
+  const say = (text: string) => setSent((all) => [...all, { id: `s${next++}`, kind: "user", text }]);
+  const takeDraft = () => {
+    const text = draft().trim();
+    setDraft("");
+    return text;
+  };
+  const jump = () => {
+    const card = document.getElementById(approvalId());
+    card?.scrollIntoView({ block: "center" });
+    card?.querySelector("button")?.focus({ preventScroll: true });
+  };
+  const entry = (item: Accessor<CodexItem>, context: ChatItemContext) => {
+    // An item's kind never changes, so it is read once.
+    const kind = untrack(() => item().kind);
+    if (kind === "user")
+      return (
+        <Message role="user">
+          <p class="sc-plain">{item().text}</p>
+        </Message>
+      );
+    if (kind === "tool")
+      return (
+        <Steps label="Codex step">
+          <Step title={item().text} mono status={item().status} tone={item().tone} />
+        </Steps>
+      );
+    if (kind === "permission")
+      return (
+        <ApprovalCard
+          id={approvalId()}
+          title={item().text}
+          headingLevel={3}
+          source="Codex"
+          scope="Workspace write"
+          actions={
+            <>
+              <button type="button" class="sc-button" disabled={!!answered()} onClick={() => setAnswered("Denied.")}>Deny pnpm test</button>
+              <button type="button" class="sc-button" data-variant="primary" disabled={!!answered()} onClick={() => setAnswered("Allowed.")}>Allow pnpm test</button>
+            </>
+          }
+          status={answered() ?? undefined}
+        >
+          <code>pnpm test --filter upload</code>
+        </ApprovalCard>
+      );
+    return (
+      <Message role="assistant" author="Codex">
+        <StreamingText streaming={context.streaming}>
+          <Markdown content={item().text} />
+        </StreamingText>
+      </Message>
+    );
+  };
+  return (
+    <div class="g-chat-view">
+      <ChatView
+        items={items()}
+        itemKey={(item) => item.id}
+        renderItem={entry}
+        streaming={(item) => item.id === "a1" && running()}
+        thread={{ label: "Codex conversation" }}
+        status={{
+          label: running() ? (answered() ? "Codex is working…" : "Codex is waiting for you") : null,
+          since: started,
+          elapsed: true,
+          attention: running() && !answered() ? { text: "1 request waiting", onJump: jump } : null,
+        }}
+        queue={{
+          items: queue(),
+          label: "Queued for Codex",
+          onSendNow: (id) => {
+            say(queue().find((item) => item.id === id)?.text ?? "");
+            setQueue((all) => all.filter((item) => item.id !== id));
+          },
+          onRemove: (id) => setQueue((all) => all.filter((item) => item.id !== id)),
+          editing: editing(),
+          onEdit: setEditing,
+          onSaveEdit: (id, text) => {
+            setQueue((all) => all.map((item) => (item.id === id ? { ...item, text } : item)));
+            setEditing(null);
+          },
+          onCancelEdit: () => setEditing(null),
+        }}
+        value={draft()}
+        onInput={setDraft}
+        onSubmit={() => {
+          say(takeDraft());
+          setRunning(true);
+        }}
+        running={running()}
+        onSteer={() => say(takeDraft())}
+        onQueue={() => {
+          const text = takeDraft();
+          setQueue((all) => [...all, { id: next++, text }]);
+        }}
+        onStop={running() ? () => setRunning(false) : undefined}
+        label="Message Codex"
+        fieldLabel="Message to Codex"
+        placeholder={running() ? "Steer Codex, or queue a message" : "Ask Codex"}
+      />
+    </div>
+  );
+}
+
 function Theme(props: { mode: "light" | "dark" }) {
   const [open, setOpen] = createSignal<string | null>("t2");
   const [picked, setPicked] = createSignal<string | null>(null);
@@ -153,6 +293,9 @@ function Theme(props: { mode: "light" | "dark" }) {
       <h1>solid-chat · {props.mode}</h1>
       <Section title="Thread, messages, live steps, streaming text, queue, composer">
         <Chat />
+      </Section>
+      <Section title="ChatView: Codex working, a request waiting, a queue, Enter steers and Tab queues">
+        <CodexChat mode={props.mode} />
       </Section>
       <Section title="Tool steps, folded and open">
         <div class="g-card">
