@@ -62,7 +62,7 @@ export function StreamingText(props: StreamingTextProps) {
     <div {...rest} class={["sc-streaming", props.class]} aria-busy={props.streaming ?? true ? "true" : "false"}>
       <div class="sc-streaming-body" ref={(element: HTMLDivElement) => (body = element)}>
         <Show when={props.children} fallback={<p class="sc-plain">{props.text}</p>}>
-          {props.children}
+          {(content) => <>{content()}</>}
         </Show>
       </div>
     </div>

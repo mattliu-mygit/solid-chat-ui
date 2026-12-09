@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId, omit, Show, untrack } from "solid-js";
+import { children, createSignal, createUniqueId, omit, Show, untrack } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { createElapsed, formatElapsed, toMillis, type TimeInput } from "./time";
 
@@ -36,36 +36,34 @@ export function Steps(props: StepsProps) {
   );
   return (
     <Show when={props.summary} fallback={<div {...rest} class={["sc-steps-root", props.class]}>{list()}</div>}>
-      <div {...rest} class={["sc-steps-group", props.class]}>
-        <button
-          type="button"
-          class="sc-steps-toggle"
-          aria-expanded={open() ? "true" : "false"}
-          aria-controls={id}
-          aria-label={props.toggleLabel}
-          onClick={() => {
-            const next = !open();
-            setLocalOpen(next);
-            props.onToggle?.(next);
-          }}
-        >
-          <span class="sc-steps-arrow" aria-hidden="true">
-            {open() ? "▾" : "▸"}
-          </span>
-          <span>{props.summary}</span>
-          <Show when={props.note}>
-            <small class="sc-steps-note">{props.note}</small>
+      {(summary) => (
+        <div {...rest} class={["sc-steps-group", props.class]}>
+          <button
+            type="button"
+            class="sc-steps-toggle"
+            aria-expanded={open() ? "true" : "false"}
+            aria-controls={id}
+            aria-label={props.toggleLabel}
+            onClick={() => {
+              const next = !open();
+              setLocalOpen(next);
+              props.onToggle?.(next);
+            }}
+          >
+            <span class="sc-steps-arrow" aria-hidden="true">
+              {open() ? "▾" : "▸"}
+            </span>
+            <span>{summary()}</span>
+            <Show when={props.note}>{(note) => <small class="sc-steps-note">{note()}</small>}</Show>
+          </button>
+          <Show when={open()}>
+            <div class="sc-steps-open">
+              <Show when={props.intro}>{(intro) => <p class="sc-steps-intro">{intro()}</p>}</Show>
+              {list()}
+            </div>
           </Show>
-        </button>
-        <Show when={open()}>
-          <div class="sc-steps-open">
-            <Show when={props.intro}>
-              <p class="sc-steps-intro">{props.intro}</p>
-            </Show>
-            {list()}
-          </div>
-        </Show>
-      </div>
+        </div>
+      )}
     </Show>
   );
 }
@@ -110,21 +108,19 @@ export function Step(props: StepProps) {
     () => toMillis(props.startedAt),
     () => props.tone === "running",
   );
-  const detail = () => props.detailLabel ?? "details";
+  const detailWord = () => props.detailLabel ?? "details";
+  // The details while open, read once and kept: each read of a JSX prop builds it anew.
+  const detail = children(() => (props.open ? props.children : undefined));
   return (
     <Dynamic component={(props.as ?? "li") as "li"} {...rest} class={["sc-step", props.class]} data-tone={props.tone ?? "neutral"}>
       <div class="sc-step-summary">
         <span class="sc-step-title" data-mono={props.mono ? "" : undefined} title={props.fullTitle}>
           {props.title}
         </span>
-        <Show when={props.status}>
-          <span class="sc-step-status">{props.status}</span>
-        </Show>
+        <Show when={props.status}>{(status) => <span class="sc-step-status">{status()}</span>}</Show>
         <Show when={elapsed()}>{(ms) => <span class="sc-step-meta">{formatElapsed(ms())}</span>}</Show>
-        <Show when={props.meta}>
-          <span class="sc-step-meta">{props.meta}</span>
-        </Show>
-        <Show when={props.onToggle} fallback={<Show when={props.noDetail}><span class="sc-step-meta">{props.noDetail}</span></Show>}>
+        <Show when={props.meta}>{(meta) => <span class="sc-step-meta">{meta()}</span>}</Show>
+        <Show when={props.onToggle} fallback={<Show when={props.noDetail}>{(noDetail) => <span class="sc-step-meta">{noDetail()}</span>}</Show>}>
           <button
             type="button"
             class="sc-link sc-step-toggle"
@@ -132,16 +128,14 @@ export function Step(props: StepProps) {
             aria-controls={id}
             onClick={() => props.onToggle?.()}
           >
-            {props.open ? `Hide ${detail()}` : `Show ${detail()}`}
+            {props.open ? `Hide ${detailWord()}` : `Show ${detailWord()}`}
           </button>
         </Show>
       </div>
-      <Show when={props.note}>
-        <div class="sc-step-note">{props.note}</div>
-      </Show>
-      <Show when={props.open && props.children}>
+      <Show when={props.note}>{(note) => <div class="sc-step-note">{note()}</div>}</Show>
+      <Show when={detail()}>
         <div id={id} class="sc-step-detail">
-          {props.children}
+          {detail()}
         </div>
       </Show>
     </Dynamic>

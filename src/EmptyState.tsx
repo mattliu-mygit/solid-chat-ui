@@ -15,13 +15,9 @@ export function EmptyState(props: EmptyStateProps) {
   const rest = omit(props, "title", "children", "actions", "class");
   return (
     <div {...rest} class={["sc-empty", props.class]}>
-      <Show when={props.title}>
-        <p class="sc-empty-title">{props.title}</p>
-      </Show>
-      <Show when={props.children}>
-        <p class="sc-empty-text">{props.children}</p>
-      </Show>
-      <Show when={props.actions}>{props.actions}</Show>
+      <Show when={props.title}>{(title) => <p class="sc-empty-title">{title()}</p>}</Show>
+      <Show when={props.children}>{(text) => <p class="sc-empty-text">{text()}</p>}</Show>
+      <Show when={props.actions}>{(actions) => <>{actions()}</>}</Show>
     </div>
   );
 }

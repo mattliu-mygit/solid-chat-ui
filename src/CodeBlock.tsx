@@ -25,7 +25,7 @@ export function CodeBlock(props: CodeBlockProps) {
       <pre class="sc-code-body" tabindex={0}>
         <code class={props.language ? `language-${props.language}` : undefined}>
           <Show when={props.children} fallback={props.code}>
-            {props.children}
+            {(highlighted) => <>{highlighted()}</>}
           </Show>
         </code>
       </pre>

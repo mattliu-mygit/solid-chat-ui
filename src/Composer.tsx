@@ -1,4 +1,4 @@
-import { createEffect, createUniqueId, onSettled, Show, untrack } from "solid-js";
+import { children, createEffect, createUniqueId, onSettled, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Kbd } from "./Kbd";
 import { isApple } from "./time";
@@ -89,8 +89,12 @@ export function Composer(props: ComposerProps) {
   const primary = (): SendAction => (steers() ? "steer" : queues() ? "queue" : "submit");
   const allowed = (action: SendAction) => !props.disabled && (action === "queue" ? hasText() : !(props.submitDisabled ?? !hasText()));
   const keyWord = () => (sendKey() === "enter" ? "Enter" : isApple() ? "⌘↵" : "Ctrl+Enter");
+  // Read once each and kept: they are read in a condition or an attribute too, and each read of a JSX
+  // prop builds it anew.
+  const reason = children(() => props.disabledReason);
+  const customHint = children(() => props.runningHint);
   const runningHint = () =>
-    props.runningHint ?? (steers() && queues() ? `${keyWord()} steers · Tab queues` : steers() ? `${keyWord()} steers` : `${keyWord()} queues`);
+    customHint() ?? (steers() && queues() ? `${keyWord()} steers · Tab queues` : steers() ? `${keyWord()} steers` : `${keyWord()} queues`);
   const showsHint = () => (steers() || queues()) && hasText() && !!runningHint();
   const hint = () => (props.keyHint ?? sendKey() === "mod-enter") ? (sendKey() === "enter" ? "↵" : isApple() ? "⌘↵" : "Ctrl ↵") : null;
 
@@ -171,9 +175,7 @@ export function Composer(props: ComposerProps) {
           send(primary());
         }}
       >
-        <Show when={props.top}>
-          <div class="sc-composer-top">{props.top}</div>
-        </Show>
+        <Show when={props.top}>{(top) => <div class="sc-composer-top">{top()}</div>}</Show>
         <textarea
           ref={(element: HTMLTextAreaElement) => {
             field = element;
@@ -182,7 +184,7 @@ export function Composer(props: ComposerProps) {
           class="sc-composer-field"
           hidden={props.fieldHidden}
           aria-label={props.fieldLabel ?? "Message"}
-          aria-describedby={[props.disabledReason && reasonId, showsHint() && hintId].filter(Boolean).join(" ") || undefined}
+          aria-describedby={[reason() && reasonId, showsHint() && hintId].filter(Boolean).join(" ") || undefined}
           rows={props.rows ?? 2}
           placeholder={props.placeholder}
           value={props.value}
@@ -198,18 +200,14 @@ export function Composer(props: ComposerProps) {
             {runningHint()}
           </p>
         </Show>
-        <Show when={props.disabledReason}>
+        <Show when={reason()}>
           <p id={reasonId} class="sc-composer-reason">
-            {props.disabledReason}
+            {reason()}
           </p>
         </Show>
-        <Show when={props.notice}>
-          <div class="sc-composer-notice">{props.notice}</div>
-        </Show>
+        <Show when={props.notice}>{(notice) => <div class="sc-composer-notice">{notice()}</div>}</Show>
         <div class="sc-composer-actions">
-          <Show when={props.toolbar}>
-            <div class="sc-composer-toolbar">{props.toolbar}</div>
-          </Show>
+          <Show when={props.toolbar}>{(toolbar) => <div class="sc-composer-toolbar">{toolbar()}</div>}</Show>
           <div class="sc-composer-send">
             <Show when={props.onStop}>
               <button type="button" class="sc-button" disabled={props.stopDisabled} onClick={() => props.onStop?.()}>
@@ -234,9 +232,7 @@ export function Composer(props: ComposerProps) {
             </button>
           </div>
         </div>
-        <Show when={props.footer}>
-          <div class="sc-composer-footer">{props.footer}</div>
-        </Show>
+        <Show when={props.footer}>{(footer) => <div class="sc-composer-footer">{footer()}</div>}</Show>
       </form>
     </section>
   );

@@ -115,7 +115,7 @@ export function Queue<Id extends string | number>(props: QueueProps<Id>) {
           )}
         </For>
       </ol>
-      <Show when={props.footer}>{props.footer}</Show>
+      <Show when={props.footer}>{(footer) => <>{footer()}</>}</Show>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { For, omit, Show, untrack, type Accessor } from "solid-js";
+import { createMemo, For, omit, Show, untrack, type Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Composer, type ComposerProps } from "./Composer";
 import { Queue, type QueueProps } from "./Queue";
@@ -76,20 +76,27 @@ export interface ChatViewProps<T, Id extends string | number = string | number> 
  */
 export function ChatView<T, Id extends string | number = string | number>(props: ChatViewProps<T, Id>) {
   const composer = omit(props, "items", "itemKey", "renderItem", "streaming", "empty", "status", "queue", "thread", "class", "id");
-  const queue = () => (props.queue && props.queue.items.length > 0 ? props.queue : undefined);
-  const docked = () => !!props.status?.label || !!props.status?.attention || !!queue();
+  // Each read of an object prop such as status={{ … }} builds the object anew, with any element in it,
+  // so each is read once here and its fields are read from the kept object.
+  const status = createMemo(() => props.status);
+  const thread = createMemo(() => props.thread);
+  const queue = createMemo(() => {
+    const shown = props.queue;
+    return shown && shown.items.length > 0 ? shown : undefined;
+  });
+  const docked = () => !!status()?.label || !!status()?.attention || !!queue();
   return (
     <div id={props.id} class={["sc-chat-view", props.class]}>
       <Thread
-        label={props.thread?.label ?? "Conversation"}
-        autoFollow={props.thread?.autoFollow}
-        initialFollowing={props.thread?.initialFollowing}
-        onFollowingChange={props.thread?.onFollowingChange}
-        jumpLabel={props.thread?.jumpLabel}
-        live={props.thread?.live}
-        onScroll={props.thread?.onScroll}
-        contentClass={props.thread?.contentClass}
-        ref={(handle) => untrack(() => props.thread?.ref)?.(handle)}
+        label={thread()?.label ?? "Conversation"}
+        autoFollow={thread()?.autoFollow}
+        initialFollowing={thread()?.initialFollowing}
+        onFollowingChange={thread()?.onFollowingChange}
+        jumpLabel={thread()?.jumpLabel}
+        live={thread()?.live}
+        onScroll={thread()?.onScroll}
+        contentClass={thread()?.contentClass}
+        ref={(handle) => untrack(() => thread()?.ref)?.(handle)}
       >
         {/* By key, so a refresh that hands new copies keeps each item's element, its focus, and its open folds. */}
         <For each={props.items} keyed={(item) => untrack(() => props.itemKey)(item)} fallback={props.empty}>
@@ -104,14 +111,14 @@ export function ChatView<T, Id extends string | number = string | number>(props:
       </Thread>
       <Show when={docked()}>
         <div class="sc-chat-dock">
-          <Show when={props.status?.label || props.status?.attention}>
+          <Show when={status()?.label || status()?.attention}>
             <div class="sc-chat-status">
-              <Show when={props.status?.label}>
+              <Show when={status()?.label}>
                 {(label) => (
-                  <StatusLine label={label()} since={props.status?.since} slowAfter={props.status?.slowAfter} slowText={props.status?.slowText} elapsed={props.status?.elapsed} />
+                  <StatusLine label={label()} since={status()?.since} slowAfter={status()?.slowAfter} slowText={status()?.slowText} elapsed={status()?.elapsed} />
                 )}
               </Show>
-              <Show when={props.status?.attention}>
+              <Show when={status()?.attention}>
                 {(attention) => (
                   <button type="button" class="sc-button sc-chat-attention" onClick={() => attention().onJump()}>
                     {attention().text}

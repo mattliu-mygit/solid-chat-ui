@@ -13,9 +13,7 @@ export function Quote(props: QuoteProps) {
   const rest = omit(props, "source", "children", "class");
   return (
     <figure {...rest} class={["sc-quote", props.class]}>
-      <Show when={props.source}>
-        <figcaption class="sc-quote-source">{props.source}</figcaption>
-      </Show>
+      <Show when={props.source}>{(source) => <figcaption class="sc-quote-source">{source()}</figcaption>}</Show>
       <blockquote class="sc-quote-text">{props.children}</blockquote>
     </figure>
   );

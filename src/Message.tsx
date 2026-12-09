@@ -1,4 +1,4 @@
-import { omit, Show } from "solid-js";
+import { children, omit, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { toMillis, type TimeInput } from "./time";
 
@@ -39,15 +39,19 @@ function shortTime(ms: number, now = new Date()): string {
 export function Message(props: MessageProps) {
   const rest = omit(props, "role", "author", "meta", "time", "label", "context", "headerActions", "actions", "children", "class");
   const ms = () => toMillis(props.time);
+  // Read once each and kept: the header's condition reads them again, and each read of a JSX prop builds it anew.
+  const author = children(() => props.author);
+  const meta = children(() => props.meta);
+  const headerActions = children(() => props.headerActions);
   return (
     <article {...rest} class={["sc-message", props.class]} data-role={props.role} aria-label={props.label ?? LABELS[props.role]}>
-      <Show when={props.author || props.meta || ms() !== undefined || props.headerActions}>
+      <Show when={author() || meta() || ms() !== undefined || headerActions()}>
         <header class="sc-message-header">
-          <Show when={props.author}>
-            <span class="sc-message-author">{props.author}</span>
+          <Show when={author()}>
+            <span class="sc-message-author">{author()}</span>
           </Show>
-          <Show when={props.meta}>
-            <span class="sc-message-meta">{props.meta}</span>
+          <Show when={meta()}>
+            <span class="sc-message-meta">{meta()}</span>
           </Show>
           <Show when={ms()}>
             {(at) => (
@@ -56,18 +60,14 @@ export function Message(props: MessageProps) {
               </time>
             )}
           </Show>
-          <Show when={props.headerActions}>
-            <span class="sc-message-header-actions">{props.headerActions}</span>
+          <Show when={headerActions()}>
+            <span class="sc-message-header-actions">{headerActions()}</span>
           </Show>
         </header>
       </Show>
-      <Show when={props.context}>
-        <div class="sc-message-context">{props.context}</div>
-      </Show>
+      <Show when={props.context}>{(context) => <div class="sc-message-context">{context()}</div>}</Show>
       <div class="sc-message-body">{props.children}</div>
-      <Show when={props.actions}>
-        <div class="sc-actions sc-message-actions">{props.actions}</div>
-      </Show>
+      <Show when={props.actions}>{(actions) => <div class="sc-actions sc-message-actions">{actions()}</div>}</Show>
     </article>
   );
 }

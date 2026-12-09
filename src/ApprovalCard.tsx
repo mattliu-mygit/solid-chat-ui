@@ -28,15 +28,11 @@ export function ApprovalCard(props: ApprovalCardProps) {
   return (
     <article {...rest} class={["sc-approval", props.class]} aria-labelledby={headingId}>
       <header class="sc-approval-header">
-        <Show when={props.source}>
-          <span class="sc-approval-quiet">{props.source}</span>
-        </Show>
+        <Show when={props.source}>{(source) => <span class="sc-approval-quiet">{source()}</span>}</Show>
         <Dynamic component={`h${props.headingLevel ?? 4}`} id={headingId} class="sc-approval-title">
           {props.title}
         </Dynamic>
-        <Show when={props.scope}>
-          <span class="sc-approval-quiet">{props.scope}</span>
-        </Show>
+        <Show when={props.scope}>{(scope) => <span class="sc-approval-quiet">{scope()}</span>}</Show>
       </header>
       <Show when={props.details?.length}>
         <dl class="sc-approval-details">
@@ -51,13 +47,13 @@ export function ApprovalCard(props: ApprovalCardProps) {
         </dl>
       </Show>
       {props.children}
-      <Show when={props.actions}>
-        <div class="sc-actions sc-approval-actions">{props.actions}</div>
-      </Show>
+      <Show when={props.actions}>{(actions) => <div class="sc-actions sc-approval-actions">{actions()}</div>}</Show>
       <Show when={props.status}>
-        <p ref={(element: HTMLParagraphElement) => untrack(() => props.statusRef)?.(element)} class="sc-approval-status" role="status" tabindex={-1}>
-          {props.status}
-        </p>
+        {(status) => (
+          <p ref={(element: HTMLParagraphElement) => untrack(() => props.statusRef)?.(element)} class="sc-approval-status" role="status" tabindex={-1}>
+            {status()}
+          </p>
+        )}
       </Show>
     </article>
   );

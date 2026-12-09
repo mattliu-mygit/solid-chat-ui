@@ -57,9 +57,7 @@ export function StatusLine(props: StatusLineProps) {
           )}
         </Show>
       </span>
-      <Show when={props.children}>
-        <span class="sc-status-actions">{props.children}</span>
-      </Show>
+      <Show when={props.children}>{(controls) => <span class="sc-status-actions">{controls()}</span>}</Show>
     </div>
   );
 }
