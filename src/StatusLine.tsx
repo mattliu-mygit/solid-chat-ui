@@ -44,7 +44,9 @@ export function StatusLine(props: StatusLineProps) {
   return (
     <div {...rest} class={["sc-status-line", props.class]}>
       <span class="sc-status-words">
-        <span class="sc-status" role="status" aria-busy="true">
+        {/* Not aria-busy: a screen reader may hold a busy region's changes until it stops being busy,
+            and this one would stay busy for as long as it shows, so "still working" might never be read. */}
+        <span class="sc-status" role="status">
           {props.label}
           <Show when={slow()}> {props.slowText ?? "still working"}</Show>
         </span>

@@ -17,7 +17,7 @@ describe("StatusLine", () => {
     ));
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent(/^Asking…$/);
-    expect(status).toHaveAttribute("aria-busy", "true");
+    expect(status).not.toHaveAttribute("aria-busy");
     vi.advanceTimersByTime(5_000);
     flush();
     expect(status).toHaveTextContent("Asking… still working");
