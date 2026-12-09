@@ -28,16 +28,21 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
   - [UISet's chat kit](https://uiset.dev/docs/kits/chat): a composer with `onQueue` queues what is
     typed while the agent runs instead of refusing it; the queue has Remove and Send now.
   - Still components only: `ChatView` holds no messages and no runtime.
+- 2026-12-09: "How do other harnesses do it? Let's emulate them." The keys while the agent works
+  follow the comparison in [keyboard-research.md](keyboard-research.md): Esc in the box stops, the
+  other of steer and queue moves from Tab to a modified Enter, and Tab moves the focus again.
 
 ## Follow the frontier agents
 
 When a chat behavior is in question, do what the newest agent products agree on, and when they
-split, follow the majority and the newer change. Checked 2026-12-08:
+split, follow the majority and the newer change. The keyboard comparison, with every harness and its
+sources, is [keyboard-research.md](keyboard-research.md). Checked 2026-12-08:
 
 | Behavior | Codex | Claude Code | Cursor (Grok Build) | This library |
 | --- | --- | --- | --- | --- |
 | Enter while the agent works | steers: added to the running turn after its next tool call | queues | steers since 3.25 (at the next tool call) | steers (`onSteer`) |
-| Queue while it works | Tab | Enter | Tab | Tab (`onQueue`) |
+| Queue while it works | Tab | Enter | Tab | ⌘↵ (`onQueue`); Tab moves the focus |
+| Stop while it works | Esc | Esc | ⌘⇧⌫ | Esc in the box, or Stop |
 | Stop with messages queued | puts them back in the composer, unsent | sends them next | keeps them unsent; a follow-up can go first | holds the queue: "Queue paused", Resume or Send now |
 | Send a queued message now | Esc interrupts and sends pending steers | Ctrl+Enter | Send now, or Enter twice | Send now on the row |
 
@@ -202,15 +207,19 @@ hidden from screen readers (it would be announced every second otherwise).
   held key doesn't send twice.
 - The submit button shows the key (`⌘↵`) when `keyHint` (default on for `mod-enter`).
 - `onKeyDown` runs first; if it calls `preventDefault()`, the composer does nothing with the key.
-- Stop and Send sit side by side; the app decides both labels and when each is enabled.
-- Steering and queueing (2026-12-08), capability-based: `running` plus the handlers the app passes
-  decide what the send key and the primary button do. With `onSteer` and `onQueue`, Enter steers,
-  Tab queues (only with text, so an empty box's Tab still moves the focus), and the buttons read
-  Queue, Steer. With only `onQueue`, Enter and the one button queue; with only `onSteer`, they
-  steer; with neither, or when not running, everything sends as before, so existing apps don't
-  change. The primary button always does what the send key does. Queueing needs only text, so
-  `submitDisabled` ("Codex can't be steered now") leaves Queue on. `runningHint` sits under the box
-  while running with text and describes the box.
+- Stop and Send sit side by side; the app decides both labels and when each is enabled. Esc in the
+  box presses Stop while it shows and is on (`escapeStops`, default on), calls `preventDefault()`,
+  and keeps the draft. A click on Stop, or on the second button, puts the focus in the box, since
+  both go away when the turn ends.
+- Steering and queueing (2026-12-08, keys changed 2026-12-09), capability-based: `running` plus the
+  handlers the app passes decide what the send key and the primary button do. With `onSteer` and
+  `onQueue`, the send key steers and the send key with one more modifier queues (⌘/Ctrl+Enter for
+  `sendKey="enter"`, ⌘/Ctrl+Shift+Enter for `"mod-enter"`); `sendWhileRunning="queue"` swaps them.
+  The buttons read Queue, Steer. With only `onQueue`, the send key and the one button queue; with
+  only `onSteer`, they steer; with neither, or when not running, everything sends as before. The
+  primary button always does what the send key does. Tab always moves the focus. Queueing needs
+  only text, so `submitDisabled` ("Codex can't be steered now") leaves Queue on. `runningHint` sits
+  under the box while running with text and describes the box.
 
 ### `ChatView`
 

@@ -140,6 +140,10 @@ function Chat() {
           if (event.key === "ArrowUp" && !draft() && queue().length) {
             event.preventDefault();
             setEditing(queue().at(-1)!.id);
+          } else if (event.key === "Escape" && running()) {
+            // This demo's Stop sits in the working line, so the app wires Esc to it itself.
+            event.preventDefault();
+            setRunning(false);
           }
         }}
       />
@@ -152,8 +156,8 @@ type CodexItem = { id: string; kind: "user" | "agent" | "tool" | "permission"; t
 
 /**
  * ChatView while Codex works: a streaming answer, a tool step, a permission request with a button
- * to it in the working line, a queue, and a composer where Enter steers and Tab queues. The demo
- * keeps every item and handler, as an app does.
+ * to it in the working line, a queue, and a composer where Enter steers, ⌘↵ queues, and Esc stops.
+ * The demo keeps every item and handler, as an app does.
  */
 function CodexChat(props: { mode: "light" | "dark" }) {
   const started = Date.now() - 12_000;
@@ -294,7 +298,7 @@ function Theme(props: { mode: "light" | "dark" }) {
       <Section title="Thread, messages, live steps, streaming text, queue, composer">
         <Chat />
       </Section>
-      <Section title="ChatView: Codex working, a request waiting, a queue, Enter steers and Tab queues">
+      <Section title="ChatView: Codex working, a request waiting, a queue; Enter steers, ⌘↵ queues, Esc stops">
         <CodexChat mode={props.mode} />
       </Section>
       <Section title="Tool steps, folded and open">

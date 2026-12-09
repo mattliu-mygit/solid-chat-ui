@@ -61,16 +61,39 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   await page.keyboard.press("Enter");
   if ((await fold.getAttribute("aria-expanded")) !== "false") fail(`${name}: Enter didn't fold the steps`);
   await page.keyboard.press("Enter");
-  // ChatView while Codex works: Tab queues the message and keeps the focus in the box; Enter steers
-  // it into the conversation.
+  // ChatView while Codex works: ⌘↵ queues the message and keeps the focus in the box; Tab leaves the
+  // box for Stop; Enter steers the message into the conversation; Esc stops and keeps the draft.
+  const mod = name === "webkit" ? "Meta" : "Control";
+  // WebKit on macOS skips buttons on Tab unless Option is held, as Safari does by default.
+  const tab = name === "webkit" ? "Alt+Tab" : "Tab";
+  const focusedName = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim());
   const codex = light.getByRole("textbox", { name: "Message to Codex" });
   await codex.fill("Check the timeout too");
-  await codex.press("Tab");
-  if (!(await light.getByRole("button", { name: "Check the timeout too" }).isVisible())) fail(`${name}: Tab didn't queue the message to Codex`);
-  if ((await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))) !== "Message to Codex") fail(`${name}: Tab moved the focus out of the box instead of queueing`);
+  await codex.press(`${mod}+Enter`);
+  if (!(await light.getByRole("button", { name: "Check the timeout too" }).isVisible())) fail(`${name}: ⌘↵ didn't queue the message to Codex`);
+  if ((await focusedName()) !== "Message to Codex") fail(`${name}: queueing moved the focus out of the box`);
   await codex.fill("Skip the flaky test");
+  await codex.press(tab);
+  if ((await focusedName()) !== "Stop") fail(`${name}: Tab from the box with text didn't reach Stop (focus on ${await focusedName()})`);
+  await page.keyboard.press(`Shift+${tab}`);
+  if ((await focusedName()) !== "Message to Codex") fail(`${name}: Shift+Tab from Stop didn't come back to the box`);
   await codex.press("Enter");
   if (!(await light.getByRole("article", { name: "Your message" }).filter({ hasText: "Skip the flaky test" }).isVisible())) fail(`${name}: Enter didn't steer the message into the conversation`);
+  const working = light.getByText("Codex is waiting for you");
+  if (!(await working.isVisible())) fail(`${name}: Codex wasn't working before Esc`);
+  await codex.fill("Wait, one more thing");
+  await codex.press("Escape");
+  if (await working.count()) fail(`${name}: Esc in the box didn't stop Codex`);
+  if ((await codex.inputValue()) !== "Wait, one more thing") fail(`${name}: Esc cleared the draft`);
+  // Send again to start a turn, then stop it from the keyboard through the button: the focus comes back to the box.
+  await codex.press("Enter");
+  await working.waitFor();
+  await codex.focus();
+  await page.keyboard.press(tab);
+  if ((await focusedName()) !== "Stop") fail(`${name}: Tab from the empty box didn't reach Stop`);
+  await page.keyboard.press("Enter");
+  if (await working.count()) fail(`${name}: Enter on Stop didn't stop Codex`);
+  if ((await focusedName()) !== "Message to Codex") fail(`${name}: after Stop the focus didn't come back to the box (focus on ${await focusedName()})`);
   // Action labels keep their whole text.
   const action = light.getByRole("button", { name: "Add as draft comment on config.go:18" });
   const cut = await action.evaluate((el) => el.scrollWidth > el.clientWidth + 1);

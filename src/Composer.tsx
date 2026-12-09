@@ -14,15 +14,21 @@ export interface ComposerProps {
   onSubmit(): void;
   /** The agent is working. With onSteer or onQueue, the send key and button steer or queue instead of sending. */
   running?: boolean;
-  /** While running, the send key and the send button call this: send the text now, into the current turn. */
+  /** While running, send the text now, into the current turn. Alone, the send key and the send button call it. */
   onSteer?(): void;
-  /** While running, queue the text to send after the turn. With onSteer too, Tab queues and a Queue button sits beside Steer; alone, the send key and button queue. */
+  /** While running, queue the text to send after the turn. Alone, the send key and the send button call it. */
   onQueue?(): void;
-  /** The send button's label while it steers. Default "Steer". */
+  /**
+   * With onSteer and onQueue, which one the send key and the send button do while running; the send key
+   * with one more modifier does the other, from a second button beside it: ⌘/Ctrl+Enter for sendKey
+   * enter, ⌘/Ctrl+Shift+Enter for mod-enter. Default "steer".
+   */
+  sendWhileRunning?: "steer" | "queue";
+  /** The label of the button that steers. Default "Steer". */
   steerLabel?: JSX.Element;
   /** The Queue button's label. Default "Queue". */
   queueLabel?: JSX.Element;
-  /** Under the box while running with text; it describes the box. Default "Enter steers · Tab queues", or the part that applies. "" hides it. */
+  /** Under the box while running with text; it describes the box. Default "Enter steers · ⌘↵ queues · Esc stops", or the parts that apply. "" hides it. */
   runningHint?: JSX.Element;
   /** The composer's accessible name. Default "Message composer". */
   label?: string;
@@ -39,11 +45,13 @@ export interface ComposerProps {
   submitLabel?: JSX.Element;
   /** Whether sending and steering are off. Default: when the box holds only spaces. Queueing needs only text. */
   submitDisabled?: boolean;
-  /** With onStop, a Stop button sits beside the send button; neither turns the other off. */
+  /** With onStop, a Stop button sits beside the send button; neither turns the other off. A click on it puts the focus in the box. */
   onStop?(): void;
   /** Default "Stop". */
   stopLabel?: JSX.Element;
   stopDisabled?: boolean;
+  /** Esc in the box presses Stop while Stop shows and is on, and calls preventDefault(); the text stays. Default true. */
+  escapeStops?: boolean;
   /** Turns the text box off, as while a send is in flight. */
   disabled?: boolean;
   /** Marks the composer busy for assistive technology. */
@@ -60,7 +68,7 @@ export interface ComposerProps {
   footer?: JSX.Element;
   /** Hide the text box, as while a preview shows in `top`. */
   fieldHidden?: boolean;
-  /** Runs first on each key in the box; calling preventDefault() stops the composer's own handling. */
+  /** Runs first on each key in the box; calling preventDefault() stops the composer's own handling, as a menu on the box does to take Esc. */
   onKeyDown?(event: KeyboardEvent): void;
   textareaRef?(element: HTMLTextAreaElement): void;
   /** Makes the whole composer inert, as while a dialog it opened is up. */
@@ -74,9 +82,10 @@ type SendAction = "submit" | "steer" | "queue";
 
 /**
  * The message box under a conversation. The box grows with the text up to --sc-composer-max-height,
- * then scrolls. Stop and Send sit side by side, so a message can be queued while an answer runs.
- * While `running`, onSteer and onQueue turn on steering and queueing: with both, Enter steers and
- * Tab queues, as in Codex.
+ * then scrolls. Stop and Send sit side by side, so a message can be queued while an answer runs, and
+ * Esc in the box stops. While `running`, onSteer and onQueue turn on steering and queueing: with both,
+ * Enter steers and ⌘↵ queues, as in Devin Desktop. docs/keyboard-research.md says which harnesses
+ * do what.
  */
 export function Composer(props: ComposerProps) {
   const reasonId = createUniqueId();
@@ -86,15 +95,22 @@ export function Composer(props: ComposerProps) {
   const hasText = () => !!props.value.trim();
   const steers = () => !!props.running && !!props.onSteer;
   const queues = () => !!props.running && !!props.onQueue;
-  const primary = (): SendAction => (steers() ? "steer" : queues() ? "queue" : "submit");
+  const both = () => steers() && queues();
+  const primary = (): SendAction => (both() ? (props.sendWhileRunning ?? "steer") : steers() ? "steer" : queues() ? "queue" : "submit");
+  // The action on the send key with one more modifier, and on the second button: the other of steer and queue.
+  const secondary = (): SendAction => (primary() === "steer" ? "queue" : "steer");
   const allowed = (action: SendAction) => !props.disabled && (action === "queue" ? hasText() : !(props.submitDisabled ?? !hasText()));
+  const stops = () => (props.escapeStops ?? true) && !!props.onStop && !props.stopDisabled;
   const keyWord = () => (sendKey() === "enter" ? "Enter" : isApple() ? "⌘↵" : "Ctrl+Enter");
+  const secondaryKeyWord = () => (sendKey() === "enter" ? (isApple() ? "⌘↵" : "Ctrl+Enter") : isApple() ? "⌘⇧↵" : "Ctrl+Shift+Enter");
+  const verb = (action: SendAction) => (action === "steer" ? "steers" : "queues");
   // Read once each and kept: they are read in a condition or an attribute too, and each read of a JSX
   // prop builds it anew.
   const reason = children(() => props.disabledReason);
   const customHint = children(() => props.runningHint);
   const runningHint = () =>
-    customHint() ?? (steers() && queues() ? `${keyWord()} steers · Tab queues` : steers() ? `${keyWord()} steers` : `${keyWord()} queues`);
+    customHint() ??
+    [`${keyWord()} ${verb(primary())}`, both() && `${secondaryKeyWord()} ${verb(secondary())}`, stops() && "Esc stops"].filter(Boolean).join(" · ");
   const showsHint = () => (steers() || queues()) && hasText() && !!runningHint();
   const hint = () => (props.keyHint ?? sendKey() === "mod-enter") ? (sendKey() === "enter" ? "↵" : isApple() ? "⌘↵" : "Ctrl ↵") : null;
 
@@ -133,31 +149,41 @@ export function Composer(props: ComposerProps) {
     };
   });
 
+  const label = (action: SendAction) =>
+    action === "steer" ? (props.steerLabel ?? "Steer") : action === "queue" ? (props.queueLabel ?? "Queue") : (props.submitLabel ?? "Send");
   const send = (action: SendAction) => {
     if (!allowed(action)) return;
     if (action === "steer") props.onSteer?.();
     else if (action === "queue") props.onQueue?.();
     else props.onSubmit();
   };
+  // Stop and the second button go away when the turn ends; a click on either leaves the focus in the
+  // box, where the user redirects the agent, rather than on a button about to vanish.
+  const refocus = () => {
+    if (field && !field.hidden && !field.disabled) field.focus();
+  };
   const onKeyDown = (event: KeyboardEvent) => {
     props.onKeyDown?.(event);
-    // Shift+Enter, with or without ⌘, always types a newline, as native editing expects; Shift+Tab moves the focus back.
-    if (event.defaultPrevented || event.altKey || event.shiftKey) return;
-    // An IME confirms its text with Enter; that key isn't a send.
+    if (event.defaultPrevented || event.altKey) return;
+    // An IME confirms its text with Enter and cancels it with Esc; neither key is the composer's.
     if (event.isComposing || event.keyCode === 229) return;
     const mod = event.metaKey || event.ctrlKey;
-    // Tab queues only while Enter steers and there is text; otherwise it moves the focus as usual.
-    if (event.key === "Tab") {
-      if (mod || !steers() || !queues() || !hasText()) return;
+    if (event.key === "Escape") {
+      if (mod || event.shiftKey || !stops()) return;
+      // Marked handled, so a panel's own Esc (such as one that closes the panel) leaves it.
       event.preventDefault();
-      if (!event.repeat) send("queue");
+      if (!event.repeat) props.onStop?.();
       return;
     }
-    if (event.key === "Enter" && (mod || sendKey() === "enter")) {
-      event.preventDefault();
-      // A held key repeats; one press sends once.
-      if (!event.repeat) send(primary());
-    }
+    if (event.key !== "Enter") return;
+    // The other of steer and queue: the send key with one more modifier, ⌘/Ctrl+Enter under enter and
+    // ⌘/Ctrl+Shift+Enter under mod-enter.
+    const second = both() && mod && (sendKey() === "enter" ? !event.shiftKey : event.shiftKey);
+    // Shift+Enter otherwise types a newline, with or without ⌘, as native editing expects.
+    if (!second && (event.shiftKey || !(mod || sendKey() === "enter"))) return;
+    event.preventDefault();
+    // A held key repeats; one press sends once.
+    if (!event.repeat) send(second ? secondary() : primary());
   };
 
   return (
@@ -210,17 +236,33 @@ export function Composer(props: ComposerProps) {
           <Show when={props.toolbar}>{(toolbar) => <div class="sc-composer-toolbar">{toolbar()}</div>}</Show>
           <div class="sc-composer-send">
             <Show when={props.onStop}>
-              <button type="button" class="sc-button" disabled={props.stopDisabled} onClick={() => props.onStop?.()}>
+              <button
+                type="button"
+                class="sc-button"
+                disabled={props.stopDisabled}
+                onClick={() => {
+                  props.onStop?.();
+                  refocus();
+                }}
+              >
                 {props.stopLabel ?? "Stop"}
               </button>
             </Show>
-            <Show when={steers() && queues()}>
-              <button type="button" class="sc-button" disabled={!allowed("queue")} onClick={() => send("queue")}>
-                {props.queueLabel ?? "Queue"}
+            <Show when={both()}>
+              <button
+                type="button"
+                class="sc-button"
+                disabled={!allowed(secondary())}
+                onClick={() => {
+                  send(secondary());
+                  refocus();
+                }}
+              >
+                {label(secondary())}
               </button>
             </Show>
             <button type="submit" class="sc-button" data-variant="primary" disabled={!allowed(primary())}>
-              {primary() === "steer" ? (props.steerLabel ?? "Steer") : primary() === "queue" ? (props.queueLabel ?? "Queue") : (props.submitLabel ?? "Send")}
+              {label(primary())}
               <Show when={hint()}>
                 {(key) => (
                   <>

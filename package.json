@@ -1,6 +1,6 @@
 {
   "name": "solid-chat-ui",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Plain Solid 2 components for an agent chat: thread, messages, live steps, composer with steer and queue, queue, permission prompts, and a ChatView that puts them together. Components only; the app keeps the state. Themed with CSS variables.",
   "license": "MIT",
   "repository": {

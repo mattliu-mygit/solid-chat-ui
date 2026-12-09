@@ -115,7 +115,7 @@ describe("ChatView", () => {
     expect(screen.queryByRole("region", { name: "Queued messages" })).toBeNull();
   });
 
-  it("passes the composer's props through: Enter sends while idle, and while running Enter steers and Tab queues", () => {
+  it("passes the composer's props through: Enter sends while idle, and while running Enter steers, ⌘↵ queues, and Esc stops", () => {
     const [draft, setDraft] = createSignal("");
     const [running, setRunning] = createSignal(false);
     const onSubmit = vi.fn();
@@ -148,10 +148,41 @@ describe("ChatView", () => {
     expect(screen.getByRole("button", { name: "Steer" })).toBeInTheDocument();
     fireEvent.keyDown(box, { key: "Enter" });
     expect(onSteer).toHaveBeenCalledTimes(1);
-    fireEvent.keyDown(box, { key: "Tab" });
+    fireEvent.keyDown(box, { key: "Enter", metaKey: true });
     expect(onQueue).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(fireEvent.keyDown(box, { key: "Tab" })).toBe(true);
+    fireEvent.keyDown(box, { key: "Escape" });
     expect(onStop).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStop).toHaveBeenCalledTimes(2);
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc in a queued message's editor cancels the edit and doesn't stop; Esc in the box then stops, and a panel's Esc skips both", async () => {
+    const [editing, setEditing] = createSignal<number | null>(7);
+    const onStop = vi.fn();
+    const panelEsc = vi.fn();
+    render(() => (
+      <div onKeyDown={(event) => event.key === "Escape" && !event.defaultPrevented && panelEsc()}>
+        <ChatView
+          items={[] as Item[]}
+          itemKey={(item) => item.id}
+          renderItem={(item) => <p>{item().text}</p>}
+          queue={{ items: [{ id: 7, text: "Then the docs" }], onRemove: () => {}, editing: editing(), onEdit: setEditing, onSaveEdit: () => {}, onCancelEdit: () => setEditing(null) }}
+          {...composer}
+          value="Wait"
+          running
+          onStop={onStop}
+        />
+      </div>
+    ));
+    const editor = screen.getByRole("textbox", { name: "Queued message" });
+    fireEvent.keyDown(editor, { key: "Escape" });
+    flush();
+    expect(screen.queryByRole("textbox", { name: "Queued message" })).toBeNull();
+    expect(onStop).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Message" }), { key: "Escape" });
+    expect(onStop).toHaveBeenCalledTimes(1);
+    expect(panelEsc).not.toHaveBeenCalled();
   });
 });

@@ -166,10 +166,12 @@ After `slowAfter` ms since `since` it reads "Asking… still working" (`slowText
 | `sendKey` | `"enter"` | `enter`: Enter sends, ⌘/Ctrl+Enter also sends. `mod-enter`: only ⌘/Ctrl+Enter sends. Shift+Enter is always a newline. Never during IME composition or a key repeat |
 | `keyHint` | on for `mod-enter` | show the key in the send button |
 | `submitLabel`, `submitDisabled` | `"Send"`, empty box | `submitDisabled` also turns steering off, not queueing |
-| `onStop`, `stopLabel`, `stopDisabled` | | Stop beside Send. Neither disables the other, so messages can queue while an answer runs |
+| `onStop`, `stopLabel`, `stopDisabled` | | Stop beside Send. Neither disables the other, so messages can queue while an answer runs. A click on Stop puts the focus in the box |
+| `escapeStops` | `true` | Esc in the box presses Stop while Stop shows and is on; see below |
 | `running`, `onSteer()`, `onQueue()` | | while the agent works, steer (send now, into the current turn) or queue (send after the turn); see below |
+| `sendWhileRunning` | `"steer"` | with `onSteer` and `onQueue`, what the send key and send button do while running; the other key does the other |
 | `steerLabel`, `queueLabel` | `"Steer"`, `"Queue"` | |
-| `runningHint` | `"Enter steers · Tab queues"`, or the part that applies | under the box while running with text; it describes the box. `""` hides it |
+| `runningHint` | `"Enter steers · ⌘↵ queues · Esc stops"`, or the parts that apply | under the box while running with text; it describes the box. `""` hides it |
 | `label`, `fieldLabel`, `placeholder`, `rows` | `"Message composer"`, `"Message"`, , `2` | |
 | `disabled`, `busy`, `inert` | | |
 | `disabledReason` | | why sending is off, under the box, which it describes |
@@ -182,15 +184,26 @@ The box grows with its text up to `--sc-composer-max-height`, then scrolls.
 
 While `running`, the handlers you pass decide what the send key (by `sendKey`) and the send button do:
 
-| While running, you pass | Send key and send button | Tab | Buttons |
-| --- | --- | --- | --- |
-| `onSteer` and `onQueue` | steer | queues, when the box has text | Queue, Steer |
-| `onQueue` | queue | moves the focus | Queue |
-| `onSteer` | steer | moves the focus | Steer |
-| neither | send, as when not running | moves the focus | Send |
+| While running, you pass | Send key and send button | The other key and the second button |
+| --- | --- | --- |
+| `onSteer` and `onQueue` | steer (`sendWhileRunning="queue"`: queue) | queue (or steer): ⌘/Ctrl+Enter with `sendKey="enter"`, ⌘/Ctrl+Shift+Enter with `"mod-enter"` |
+| `onQueue` | queue | none |
+| `onSteer` | steer | none |
+| neither | send, as when not running | none |
 
-Shift+Tab always moves the focus back. Nothing steers or queues during IME composition or from a
-held key. Queueing needs only text, so Queue stays on while `submitDisabled` turns steering off.
+Tab and Shift+Tab always move the focus, so a keyboard user reaches Queue, Steer, and Stop. Nothing
+steers or queues during IME composition or from a held key. Queueing needs only text, so Queue stays
+on while `submitDisabled` turns steering off. A click on the second button puts the focus back in the
+box, as Stop does, since both go away when the turn ends.
+
+Esc in the box presses Stop while Stop shows and is on, and calls `preventDefault()`, so a panel's
+own Esc handler that checks `defaultPrevented` skips it. The text stays in the box. Without Stop,
+Esc does nothing and passes on. Your `onKeyDown` runs first: a menu on the box closes on Esc and
+calls `preventDefault()`, and the Esc after that stops. The Queue's editor takes its own Esc. Set
+`escapeStops={false}` if your app binds stopping to another key.
+
+These keys follow what the agent harnesses agree on; `docs/keyboard-research.md` has the comparison
+and its sources.
 
 ```tsx
 <Composer value={draft()} onInput={setDraft} onSubmit={send}
