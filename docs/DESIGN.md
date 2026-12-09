@@ -100,8 +100,10 @@ Each one is a requirement here:
 
 ## Components
 
-Every component spreads unknown props (`data-*`, `id`, `aria-*`) onto its root element and takes
-`class`. Labels are props with English defaults. Class names start with `sc-`.
+Most components spread unknown props (`data-*`, `id`, `aria-*`) onto their root element and take
+`class`; README.md lists the exceptions (Thread, Composer, ChatView, CopyButton, Kbd). Labels are
+props with English defaults, except the Queue's own buttons and CopyButton's result. Class names
+start with `sc-`.
 
 ### `Thread`
 

@@ -19,7 +19,7 @@ export interface ThreadProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "r
   /** The scroller's accessible name, such as "Conversation". */
   label: string;
   children?: JSX.Element;
-  /** Keep the end in view while the content grows and the reader is at the end. Default true. Turn it off when the app scrolls itself. */
+  /** Keep the end in view while the content grows and the reader is at the end. Default true. Turn it off when the app scrolls itself. Read once, when the thread mounts. */
   autoFollow?: boolean;
   /** Whether the thread starts following. Default true. */
   initialFollowing?: boolean;

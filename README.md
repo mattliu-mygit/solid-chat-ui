@@ -26,9 +26,11 @@ import "solid-chat-ui/themes/prompting-time.css";
 
 ## Components
 
-Every component takes `class` and passes `id`, `data-*`, and `aria-*` props to its root element
-(ChatView passes `class` and `id`; its other props go to its parts). Labels are props with English
-defaults.
+Most components take `class` and pass `id`, `data-*`, and `aria-*` props to their root element. The
+exceptions: Thread passes them to its scroller and `class` to the box around it; Composer and ChatView
+take only `class` and `id` (ChatView's other props go to its parts); CopyButton takes only `class`;
+Kbd takes neither. Labels are props with English defaults, except the Queue's own buttons (Send
+now, Edit, Remove, Resume, Clear, Save, Cancel) and CopyButton's "Copied", which are fixed English.
 
 ### ChatView
 
@@ -82,7 +84,7 @@ following and shows "Jump to latest"; reaching the end follows again.
 | Prop | Default | |
 | --- | --- | --- |
 | `label` | required | the scroller's accessible name |
-| `autoFollow` | `true` | keep the end in view as the content grows while following |
+| `autoFollow` | `true` | keep the end in view as the content grows while following; read once, when the thread mounts |
 | `initialFollowing` | `true` | start following |
 | `onFollowingChange(on)` | | |
 | `jumpLabel` | `"Jump to latest"` | |

@@ -35,7 +35,7 @@ export interface ComposerProps {
   sendKey?: SendKey;
   /** Show the send key inside the send button. Default: on for mod-enter. */
   keyHint?: boolean;
-  /** The send button's label, such as "Send", "Queue", or "Steer Codex". Default "Send". */
+  /** The send button's label, such as "Send" or "Ask". Default "Send". While it steers or queues, steerLabel or queueLabel replaces it. */
   submitLabel?: JSX.Element;
   /** Whether sending and steering are off. Default: when the box holds only spaces. Queueing needs only text. */
   submitDisabled?: boolean;
