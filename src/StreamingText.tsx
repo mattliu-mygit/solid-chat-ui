@@ -12,8 +12,8 @@ export interface StreamingTextProps extends Omit<JSX.HTMLAttributes<HTMLDivEleme
   cursor?: boolean;
 }
 
-/** Elements the cursor doesn't go inside: code keeps its exact text, a table its cells. */
-const CLOSED = new Set(["PRE", "TABLE", "svg", "IMG", "BUTTON"]);
+/** Elements the cursor doesn't go inside: code keeps its exact text, a table its cells, a button its label. */
+const CLOSED = new Set(["PRE", "TABLE", "BUTTON"]);
 
 /** The last child that draws something: an element, or text that isn't only spaces. */
 function lastDrawn(element: Element): ChildNode | null {
@@ -22,10 +22,14 @@ function lastDrawn(element: Element): ChildNode | null {
   return node;
 }
 
-/** The element that ends with the last text, where the cursor goes: it stops where text, not an element, comes last. */
+/**
+ * The element that ends with the last text, where the cursor goes: it stops where text, not an element,
+ * comes last. An image or an svg that comes last keeps the cursor on its parent, after it: an image
+ * draws no ::after, and an svg isn't an HTMLElement.
+ */
 function lastTextElement(root: HTMLElement): HTMLElement {
   let at = root;
-  for (let next = lastDrawn(at); next instanceof HTMLElement && !CLOSED.has(at.tagName); next = lastDrawn(at)) at = next;
+  for (let next = lastDrawn(at); next instanceof HTMLElement && next.tagName !== "IMG" && !CLOSED.has(at.tagName); next = lastDrawn(at)) at = next;
   return at;
 }
 

@@ -50,6 +50,24 @@ describe("StreamingText", () => {
     expect(container.querySelector("[data-sc-cursor]")!.tagName).toBe("P");
   });
 
+  it("puts the cursor after an image or an svg that comes last, on the element that holds it", async () => {
+    const container = render(() => (
+      <StreamingText>
+        <p>The diagram:</p>
+        <p class="image">
+          <img alt="Flow" src="data:," />
+        </p>
+        <p class="icon">
+          Done <svg viewBox="0 0 1 1" aria-hidden="true" />
+        </p>
+      </StreamingText>
+    ));
+    expect(container.querySelector("[data-sc-cursor]")).toBe(container.querySelector(".icon"));
+    container.querySelector(".icon")!.remove();
+    await Promise.resolve();
+    expect(container.querySelector("[data-sc-cursor]")).toBe(container.querySelector(".image"));
+  });
+
   it("has no cursor when the app turns it off", () => {
     const container = render(() => <StreamingText text="x" cursor={false} />);
     expect(container.querySelector("[data-sc-cursor]")).toBeNull();
