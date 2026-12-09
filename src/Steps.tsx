@@ -109,7 +109,8 @@ export function Step(props: StepProps) {
     () => props.tone === "running",
   );
   const detailWord = () => props.detailLabel ?? "details";
-  // The details while open, read once and kept: each read of a JSX prop builds it anew.
+  // The details while open, read once and kept: the toggle's aria-controls reads them too, and each
+  // read of a JSX prop builds it anew.
   const detail = children(() => (props.open ? props.children : undefined));
   return (
     <Dynamic component={(props.as ?? "li") as "li"} {...rest} class={["sc-step", props.class]} data-tone={props.tone ?? "neutral"}>
@@ -125,7 +126,7 @@ export function Step(props: StepProps) {
             type="button"
             class="sc-link sc-step-toggle"
             aria-expanded={props.open ? "true" : "false"}
-            aria-controls={id}
+            aria-controls={detail() ? id : undefined}
             onClick={() => props.onToggle?.()}
           >
             {props.open ? `Hide ${detailWord()}` : `Show ${detailWord()}`}

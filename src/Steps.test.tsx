@@ -83,6 +83,23 @@ describe("Step", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it("points aria-controls only at details it draws, as while the app still loads them", async () => {
+    const [loaded, setLoaded] = createSignal(false);
+    render(() => (
+      <Steps label="Tools">
+        <Step title="pnpm test" open onToggle={() => {}}>
+          {loaded() ? <pre>FAIL src/a.test.ts</pre> : undefined}
+        </Step>
+      </Steps>
+    ));
+    const toggle = screen.getByRole("button", { name: "Hide details" });
+    expect(toggle).not.toHaveAttribute("aria-controls");
+    expect(await axeViolations()).toEqual([]);
+    setLoaded(true);
+    flush();
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toHaveTextContent("FAIL src/a.test.ts");
+  });
+
   it("counts the seconds of a running step, and stops counting once it isn't running", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-07T12:00:10Z"));
