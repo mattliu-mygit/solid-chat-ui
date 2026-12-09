@@ -98,17 +98,20 @@ describe("CopyButton and CodeBlock", () => {
     render(() => <CodeBlock code={code()} language="go"><span class="tok">package</span> main</CodeBlock>);
     expect(screen.getByText("go")).toBeInTheDocument();
     expect(document.querySelector("code.language-go .tok")).not.toBeNull();
+    // The status is there, empty, before the copy, so its words are announced as a change.
+    const status = screen.getByRole("status");
+    expect(status).toBeEmptyDOMElement();
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
     expect(writeText).toHaveBeenCalledWith("package main");
     finish();
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    await waitFor(() => expect(status).toHaveTextContent("Copied"));
     fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
     setCode("package main\n\nfunc main() {}");
     flush();
     finish();
     await Promise.resolve();
     flush();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(status).toBeEmptyDOMElement();
     expect(await axeViolations()).toEqual([]);
   });
 

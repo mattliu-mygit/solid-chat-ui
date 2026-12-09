@@ -13,7 +13,8 @@ export interface CopyButtonProps {
 /**
  * Copies text and says whether that worked in a status beside the button. The result shows only for
  * the text that was copied, so a copy started before the text changed, as in a streaming reply,
- * never reports success for the new text.
+ * never reports success for the new text. The status is drawn empty from the start: a screen reader
+ * may skip a status region that arrives together with its words.
  */
 export function CopyButton(props: CopyButtonProps) {
   const [result, setResult] = createSignal<{ text: string; copied: boolean } | null>(null);
@@ -33,6 +34,10 @@ export function CopyButton(props: CopyButtonProps) {
     const now = result();
     return now && now.text === props.text ? now : null;
   };
+  const message = () => {
+    const now = shown();
+    return now ? (now.copied ? "Copied" : "Couldn't copy. Try again.") : "";
+  };
   const label = () => props.label ?? "Copy";
   return (
     <span class={["sc-copy", props.class]}>
@@ -49,7 +54,9 @@ export function CopyButton(props: CopyButtonProps) {
           </svg>
         </Show>
       </button>
-      <Show when={shown()}>{(now) => <span class="sc-copy-status" role="status">{now().copied ? "Copied" : "Couldn't copy. Try again."}</span>}</Show>
+      <span class="sc-copy-status" role="status">
+        {message()}
+      </span>
     </span>
   );
 }

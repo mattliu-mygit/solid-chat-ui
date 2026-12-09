@@ -881,12 +881,16 @@
 .sc-copy {
   display: inline-flex;
   align-items: center;
-  gap: var(--sc-space-1);
 }
 
 .sc-copy-status {
   color: var(--sc-text-muted);
   font-size: var(--sc-size-xs);
+}
+
+/* The status is always there, empty until a copy, so it takes space only once it has words. */
+.sc-copy-status:not(:empty) {
+  margin-inline-start: var(--sc-space-1);
 }
 
 .sc-icon-button svg {
