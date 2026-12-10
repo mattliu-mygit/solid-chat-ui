@@ -1,7 +1,7 @@
 # Ditto design
 
 Ditto (`solid-ditto`) holds Solid 2 components for apps that show agents' work: the core controls
-that were `@prompting-time/ui` (root import, documented in README.md's Core section), the chat
+that were `@prompting-time/ui` (root import, documented in [REFERENCE.md](REFERENCE.md)'s Core section), the chat
 that was `solid-chat-ui` (`solid-ditto/chat`), which the rest of this document describes, and
 charts and experiments (`solid-ditto/viz`, designed in [viz-design.md](viz-design.md)).
 
@@ -135,7 +135,7 @@ Each one is a requirement here:
 ## Components
 
 Most components spread unknown props (`data-*`, `id`, `aria-*`) onto their root element and take
-`class`; README.md lists the exceptions (Thread, Composer, ChatView). Labels are props with English
+`class`; [REFERENCE.md](REFERENCE.md) lists the exceptions (Thread, Composer, ChatView). Labels are props with English
 defaults, except the Queue's own buttons. Class names start with `sc-`. `CopyButton`, `Kbd`, and
 the time helpers are in the core (`src/`), which the chat imports.
 

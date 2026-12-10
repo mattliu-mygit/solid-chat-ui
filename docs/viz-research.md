@@ -1,9 +1,9 @@
 # Presenting experiment and evaluation results: research and recommendations
 
 Status: research, 2026-12-10. The six additions under "Priorities" are built in solid-ditto 0.3.0
-(`ditto_view: 2`), with the app passing rank ranges and tones per metric; README.md's Viz section
+(`ditto_view: 2`), with the app passing rank ranges and tones per metric; [REFERENCE.md](REFERENCE.md)'s Viz section
 describes them as built, including where they differ from the sketches here. This document recommends charts and options for
-`solid-ditto/viz`; [viz-design.md](viz-design.md) describes the format as built, and README.md's
+`solid-ditto/viz`; [viz-design.md](viz-design.md) describes the format as built, and [REFERENCE.md](REFERENCE.md)'s
 Viz section is the API reference.
 
 Words used here, as in viz-design.md: a **member** is one thing being compared (a judge, an arm, a
