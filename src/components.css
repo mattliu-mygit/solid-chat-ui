@@ -644,7 +644,16 @@
   text-align: start;
 }
 
+/* Cells wrap at spaces only: the text's overflow-wrap: anywhere would break "verbatim" letter by
+   letter in a narrow column. A table too wide for its box scrolls sideways instead. */
+.pt-markdown :is(th, td) {
+  overflow-wrap: normal;
+  word-break: normal;
+  min-inline-size: 3ch;
+}
+
 .pt-markdown th {
+  white-space: nowrap;
   background: var(--s-surface-elevated);
   font-weight: var(--s-weight-medium);
 }
