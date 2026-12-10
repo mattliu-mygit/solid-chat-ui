@@ -1,0 +1,179 @@
+import { fireEvent, screen, within } from "@testing-library/dom";
+import { flush } from "solid-js";
+import { describe, expect, it, vi } from "vitest";
+import { experiment, heatmap, intervals, ladder, ranking, REPLY, scatter, series, table } from "../../gallery/viz-fixtures";
+import { Markdown } from "../Markdown";
+import { axeViolations, render } from "../test/render";
+import { ViewBlock, ViewFigure } from "./ViewFigure";
+import type { View } from "./spec";
+
+const figure = (name: string) => screen.getByRole("figure", { name });
+const click = (element: Element) => {
+  fireEvent.click(element);
+  flush();
+};
+
+describe("ViewFigure", () => {
+  it.each([ranking, intervals, ladder, heatmap, series, scatter, table] as View[])("draws $kind with its title, summary, and labeled marks", async (view) => {
+    render(() => <ViewFigure view={view} />);
+    const box = figure(view.title);
+    expect(box).toHaveAccessibleDescription(view.summary);
+    expect(within(box).getByText(view.summary)).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Open larger" })).toBeInTheDocument();
+    expect(within(box).getByRole("separator", { name: `Resize ${view.title}` })).toBeInTheDocument();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it("ranks rows best first, with the full words in each row's name, and Enter or a click writes them under the chart", () => {
+    const onPick = vi.fn();
+    // Given worst first, drawn best first.
+    render(() => <ViewFigure view={{ ...ranking, data: { rows: [...ranking.data.rows].reverse() } }} onPick={onPick} pickLabel="Open the step" />);
+    const rows = within(figure(ranking.title)).getAllByRole("button", { name: /^Rank / });
+    expect(rows).toHaveLength(20);
+    expect(rows[0]).toHaveAccessibleName("Rank 1. swe-2-medium: 0.91 rung pairs in order, range 0.87 to 0.95, n 45, 3 wrong");
+    expect(rows.slice(1, 4).map((row) => row.getAttribute("aria-label")!.split(":")[0])).toEqual(["Rank 2. swe-2-high", "Rank 2. gpt-5.6-sol", "Rank 4. gpt-5.6-sol-high"]);
+    expect(rows[18]).toHaveAccessibleName(/^Rank 19\. claude-opus-4-8-medium.*7 ties$/);
+    expect(screen.getByText("Click a row, or focus it and press Enter, for its values.")).toBeInTheDocument();
+    click(rows[0]);
+    expect(rows[0]).toHaveAttribute("aria-pressed", "true");
+    const details = figure(ranking.title).querySelector(".dt-details")!;
+    expect(details).toHaveTextContent("Rank 1. swe-2-medium: 0.91 rung pairs in order");
+    click(within(details as HTMLElement).getByRole("button", { name: "Open the step" }));
+    expect(onPick).toHaveBeenCalledWith("step:j_swe2");
+  });
+
+  it("swaps the chart for its table and back", () => {
+    render(() => <ViewFigure view={intervals} />);
+    const box = figure(intervals.title);
+    click(within(box).getByRole("button", { name: "Show as table" }));
+    const tableForm = within(box).getByRole("table", { name: `${intervals.title}, as a table` });
+    expect(within(tableForm).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Name", "closeness difference (points)", "Low", "High"]);
+    expect(within(tableForm).getByRole("rowheader", { name: /offtopic/ }).closest("tr")).toHaveTextContent("offtopic-0.52 within noise-1.050.01");
+    click(within(box).getByRole("button", { name: "Show as chart" }));
+    expect(within(box).queryByRole("table")).toBeNull();
+    expect(within(box).getByRole("button", { name: /^1\. verbatim: 2\.8/ })).toBeInTheDocument();
+  });
+
+  it("shows a table's first rows, then all of them, never cutting silently", () => {
+    render(() => <ViewFigure view={table} rowLimit={5} />);
+    const box = figure(table.title);
+    expect(within(box).getAllByRole("row")).toHaveLength(6);
+    expect(within(box).getByText("The first 5 of 20 rows.")).toBeInTheDocument();
+    click(within(box).getByRole("button", { name: "Show all 20 rows" }));
+    expect(within(box).getAllByRole("row")).toHaveLength(21);
+    expect(within(box).getByRole("button", { name: "Show the first 5" })).toBeInTheDocument();
+  });
+
+  it("moves through the heatmap with the arrow keys from one Tab stop, and writes a cell's or a row's values", () => {
+    render(() => <ViewFigure view={heatmap} />);
+    const box = figure(heatmap.title);
+    expect(within(box).getByText("The first 12 of 20 rows.")).toBeInTheDocument();
+    const stops = box.querySelectorAll(".dt-heat [tabindex='0']");
+    expect(stops).toHaveLength(1);
+    (stops[0] as HTMLElement).focus();
+    fireEvent.keyDown(stops[0], { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    flush();
+    expect(document.activeElement).toHaveAccessibleName("swe-2-medium, partial: 2.6");
+    click(document.activeElement!);
+    expect(box.querySelector(".dt-details")).toHaveTextContent("swe-2-medium, partial: 2.6.");
+    click(within(box).getByRole("button", { name: "gpt-5.6-sol: all values" }));
+    expect(box.querySelector(".dt-details")).toHaveTextContent("gpt-5.6-sol: verbatim 5.0, paraphrase 5.0, partial 3.1, plausible 1.4, offtopic 1.0.");
+    click(within(box).getByRole("button", { name: "Show all 20 rows" }));
+    expect(within(box).getByRole("button", { name: "qwen-4-coder: all values" })).toBeInTheDocument();
+  });
+
+  it("shows the ladder's known order, flags a member out of order, and opens a member's items", () => {
+    render(() => <ViewFigure view={ladder} />);
+    const box = figure(ladder.title);
+    expect(within(box).getByText("Known order: 1 verbatim = 1 paraphrase · 3 partial · 4 plausible · 5 offtopic")).toBeInTheDocument();
+    const qwen = within(box).getByRole("button", { name: /^17\. qwen-4-coder/ });
+    expect(qwen).toHaveAccessibleName(/out of order: plausible above partial$/);
+    expect(within(qwen).getByText("out of order")).toHaveAttribute("data-tone", "warn");
+    click(within(box).getByRole("button", { name: /^20\. claude-opus-4-8-medium/ }));
+    expect(within(box).getByRole("table", { name: "claude-opus-4-8-medium: values per item" })).toBeInTheDocument();
+  });
+
+  it("makes each series point a button with its values, and the legend picks a line", () => {
+    render(() => <ViewFigure view={series} />);
+    const box = figure(series.title);
+    const point = within(box).getByRole("button", { name: "1. top judge, hill climb 3: 0.86, best so far 0.87" });
+    fireEvent.keyDown(point, { key: "Enter" });
+    flush();
+    expect(box.querySelector(".dt-details")).toHaveTextContent("1. top judge, hill climb 3: 0.86, best so far 0.87.");
+    click(within(box).getByRole("button", { name: /^2\. median judge: 6 points/ }));
+    expect(box.querySelector(".dt-details")).toHaveTextContent("2. median judge: 6 points, hill climb 1 to 6; last 0.84, best 0.85.");
+  });
+
+  it("merges identical scatter points into one mark that says how many", () => {
+    render(() => <ViewFigure view={scatter} />);
+    const box = figure(scatter.title);
+    expect(within(box).getByRole("button", { name: /^claude-opus-4-8-medium 5, swe-2-medium 5, verbatim or paraphrase: 10 points/ })).toBeInTheDocument();
+  });
+
+  it("calls onOpenLarger with the view instead of opening the dialog", () => {
+    const onOpenLarger = vi.fn();
+    render(() => <ViewFigure view={ranking} onOpenLarger={onOpenLarger} />);
+    click(within(figure(ranking.title)).getByRole("button", { name: "Open larger" }));
+    expect(onOpenLarger).toHaveBeenCalledWith(ranking);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("draws an experiment compact, listing its views, and full, drawing them", () => {
+    render(() => <ViewFigure view={experiment} />);
+    const compact = screen.getByRole("article", { name: experiment.title });
+    expect(within(compact).getByText(experiment.data.verdict)).toBeInTheDocument();
+    expect(within(compact).getByRole("figure", { name: "Leaderboard" })).toBeInTheDocument();
+    expect(within(compact).queryByRole("figure", { name: ladder.title })).toBeNull();
+    expect(within(compact).getByText(ladder.title)).toBeInTheDocument();
+    expect(within(compact).getAllByRole("button", { name: "Open larger" })).toHaveLength(1);
+  });
+
+  it("draws an experiment full with every view and no Open larger", async () => {
+    render(() => <ViewFigure view={experiment} mode="full" />);
+    const full = screen.getByRole("article", { name: experiment.title });
+    expect(within(full).getByRole("figure", { name: ladder.title })).toBeInTheDocument();
+    expect(within(full).getByRole("figure", { name: heatmap.title })).toBeInTheDocument();
+    expect(within(full).queryByRole("button", { name: "Open larger" })).toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+});
+
+describe("ViewBlock", () => {
+  it("says Drawing chart… while a block streams, and shows the problems and the JSON once it has closed", () => {
+    render(() => <ViewBlock source='{"ditto_view": 1, "kind": "pie", "title": "Ties", "summary": "Many."' streaming />);
+    expect(screen.getByRole("status")).toHaveTextContent("Drawing chart…");
+  });
+
+  it("shows a failed view's summary, its problems, and its raw JSON", async () => {
+    const source = '{ "ditto_view": 1, "kind": "pie", "title": "Ties", "summary": "opus-4-8 ties most.", "data": {} }';
+    render(() => <ViewBlock source={source} />);
+    const group = screen.getByRole("group", { name: "Chart that could not be drawn: Ties" });
+    expect(group).toHaveTextContent("opus-4-8 ties most.");
+    expect(group).toHaveTextContent("Can't draw this chart: 1 problem.");
+    expect(group).toHaveTextContent('/kind "kind" must be one of');
+    expect(within(group).getByLabelText("The view's JSON")).toHaveTextContent(source);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it("leaves out the raw JSON of a view over 1 MB", () => {
+    const rows = Array.from({ length: 20_000 }, (_, i) => ({ id: `r${i}`, label: `a judge with a long name number ${i}`, value: i }));
+    render(() => <ViewBlock source={JSON.stringify({ ...ranking, data: { rows } })} />);
+    const group = screen.getByRole("group", { name: `Chart that could not be drawn: ${ranking.title}` });
+    expect(group).toHaveTextContent(ranking.summary);
+    expect(group).toHaveTextContent("the limit is 1 MB");
+    expect(within(group).queryByLabelText("The view's JSON")).toBeNull();
+  });
+
+  it("draws ditto-view fences through Markdown's fences", () => {
+    render(() => <Markdown content={REPLY} fences={{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }} />);
+    expect(screen.getByRole("figure", { name: "Top 5 judges by rung pairs ordered right" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Chart that could not be drawn: Share of ties" })).toBeInTheDocument();
+  });
+
+  it("passes a fence still streaming as not closed", () => {
+    render(() => <Markdown content={'Here:\n\n```ditto-view\n{"ditto_view": 1,'} fences={{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Drawing chart…");
+  });
+});

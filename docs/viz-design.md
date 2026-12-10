@@ -1,11 +1,12 @@
-# solid-chat-ui/viz: charts that agents describe in JSON
+# solid-ditto/viz: charts that agents describe in JSON
 
-Status: discussion, 2026-12-09. Nothing here is built. The last section lists the choices that are
-yours to make.
+Status: written for discussion 2026-12-09; decided and built 2026-12-10 as `solid-ditto/viz`. The
+last section, "Decided 2026-12-10", records the decisions, and where the build differs from the
+proposal above it. README.md's Viz section is the reference for the API. Monopole is now Golem.
 
 The idea: an agent writes a small JSON description of a chart (a "view") into a chat message or an
 experiment result, and any app (Monopole, Prompting Time, Whooper) draws it with the same Solid
-components, themed by the app's `--sc-*` variables. The library checks the JSON, draws it, and
+components, themed by the app's `--sc-*` variables and Ditto's `--dt-*` palette. The library checks the JSON, draws it, and
 calls the app back on a click. It keeps no data and runs no agent code.
 
 ## Why: Monopole's judge-efficacy chat
@@ -109,7 +110,7 @@ Every view has the same outer fields:
 
 ```json
 {
-  "sc_view": 1,
+  "ditto_view": 1,
   "kind": "ranking",
   "title": "Which judge separates partial from plausible drafts",
   "summary": "opus-4-8-medium separates them most (2.2 points), swe-2-medium least (0.4). 5 items: gaps closer than about 0.6 may be noise.",
@@ -120,13 +121,13 @@ Every view has the same outer fields:
 
 | Field | Rule |
 | --- | --- |
-| `sc_view` | format version, `1`. An app that doesn't know the version shows `summary` and the raw JSON |
-| `kind` | one of the seven kinds below |
-| `title` | required, ≤ 120 characters |
-| `summary` | required, ≤ 600 characters: the finding in a sentence. Screen readers read it; it shows above the chart |
+| `ditto_view` | format version, `1`. An app that doesn't know the version shows `summary` and the raw JSON |
+| `kind` | one of the seven kinds below, or `experiment` |
+| `title` | required, ≤ 200 characters |
+| `summary` | required, ≤ 1,000 characters: the finding in a sentence. Screen readers read it; it shows above the chart |
 | `metric` | what the numbers are: `label`, `unit`, `better` (`higher`, `lower`, or omitted), optional `min`/`max` for the axis, `decimals` |
 | `data` | the kind's data, inline |
-| `note` | optional, ≤ 300 characters: method and caveats, under the chart |
+| `note` | optional: method and caveats, under the chart |
 
 Every row, line, or point that a click can pick has an `id`, and may carry a `ref`: an opaque
 string the app interprets, such as `"experiment:exp-2ed07b69"`. The library passes it to
@@ -139,14 +140,15 @@ mark in that color:
 
 | `tone` | Color token | Default word | Use |
 | --- | --- | --- | --- |
-| `good` | `--sc-good` (green) | "better" | beats the reference, in order |
-| `bad` | `--sc-danger` (red) | "worse" | worse than the reference, failed |
-| `warn` | `--sc-warn` (orange) | "check" | out of order, partial data, within noise but suspicious |
-| `neutral` (default) | `--sc-text-muted` | none | |
+| `good` | `--dt-good` (green) | "better" | beats the reference, in order |
+| `bad` | `--dt-bad` (red) | "worse" | worse than the reference, failed |
+| `warn` | `--dt-warn` (orange) | "check" | out of order, partial data, within noise but suspicious |
+| `neutral` (default) | `--dt-neutral` (gray) | none | |
 
 A row's `words` replaces the default word: `"tone": "good", "words": "beats plausible"`. Series and
-groups get colors from a fixed 8-color list (`--sc-series-0` … `--sc-series-7`) in the order they
-appear, and each line is labeled at its end, so the legend is never the only key.
+groups get colors from a fixed 16-color list (`--dt-series-1` … `--dt-series-16`) in the order they
+appear, each with a marker shape and its number, and each line is numbered at its end, so color is
+never the only key.
 
 ### The seven kinds
 
@@ -296,18 +298,20 @@ one's leaderboard top value, and only joins hill climbs that share a metric.
 
 | Way | Where | Checked when | Works in |
 | --- | --- | --- | --- |
-| A fenced block in message text: ```` ```sc-view ```` + JSON | any chat message | when the app draws it | every app, including transcripts from Claude, Codex, Devin |
+| A fenced block in message text: ```` ```ditto-view ```` + JSON | any chat message | when the app draws it | every app, including transcripts from Claude, Codex, Devin |
 | A Monopole action, `experiment-view-add <id> <file>` | the experiment's result, saved | when written; problems go back to the agent with codes, as plan problems do | Monopole |
 | Derived from the plan's `compare` block | the experiment's result | never wrong: Monopole builds it | Monopole |
 | A tool call, `show_view(view)` | the message's tool part | when called | apps whose agent can call app tools (Monopole chat) |
 
-The library renders no markdown, so apps keep their renderer and hand it one piece: for a code
-fence whose language is `sc-view`, draw `<VizBlock source={code} streaming={…} />`. While the fence
-is still streaming, VizBlock shows "Drawing chart…"; when it closes, it parses once. A view that
-fails the check shows its problems and the raw JSON in a `CodeBlock`, so nothing is lost.
+Apps keep their Markdown renderer and hand it one piece: for a code fence whose language is
+`ditto-view`, draw `<ViewBlock source={code} streaming={…} />` (Ditto's `Markdown` takes a `fences`
+prop for this). While the fence is still streaming and its JSON doesn't check yet, ViewBlock shows
+"Drawing chart…". A view that fails the check shows its title, summary, problems, and the raw JSON,
+so nothing is lost. `parseViewBlocks(text)` finds the blocks in a message for apps that need them
+without drawing.
 
-The library also exports `VIEW_GUIDE`, a short markdown text generated from the schema (kinds,
-fields, limits, one example each) for skills and system prompts, as json-render's
+The library also exports `AGENT_GUIDE`, a short markdown text (kinds, fields, limits, one example
+each; a test checks every example) for skills and system prompts, as json-render's
 `catalog.prompt()` does.
 
 ## Safety: the view is untrusted input
@@ -317,25 +321,25 @@ fields, limits, one example each) for skills and system prompts, as json-render'
 | No expressions, templates, HTML, CSS, or functions in any field; text renders as text nodes | nothing in a view runs |
 | No URLs or `href`; `ref` is opaque and only reaches the app's `onPick` | a view can't send the reader anywhere or fetch anything |
 | Colors only through `tone` and series order | no hex colors, no styling that breaks contrast |
-| The JSON is at most 64 KB; strings ≤ 600 characters (labels ≤ 80); ≤ 200 ranking or table rows, ≤ 12 table columns; heatmap ≤ 60 × 40 cells; series ≤ 12 lines × 500 points; scatter ≤ 2,000 points; ladder ≤ 40 members × 12 rungs | a hostile or confused agent can't freeze the page |
+| The JSON is at most 1 MB; nothing else has a count limit. Tables and heatmaps show their first rows with "Show all"; charts scroll in a box the reader can make taller | a hostile or confused agent can't freeze the page, and a large honest view still draws |
 | Numbers must be finite; IDs unique per view; unknown fields rejected | the agent learns about a typo instead of a silent blank |
-| Over a limit: reject with a problem code (`too_many_rows`, path `/data/rows`), don't truncate | a cut chart can mislead; the agent can summarize and retry |
-| Unknown `kind` or `sc_view`: show `summary` and the raw JSON | old apps degrade to text |
+| Over 1 MB: reject with `too_large`, showing the summary and the reason; never truncate | a cut chart can mislead; the agent can summarize and retry |
+| Unknown `kind` or `ditto_view`: show `summary` and the raw JSON | old apps degrade to text |
 
-`parseView(json)` returns `{ ok: true, view }` or `{ ok: false, problems: [{ code, path, message }] }`.
-It is plain TypeScript with no Solid import, exported from `solid-chat-ui/viz/spec`, so Node tools
-and tests can call it.
+`validateView(json)` returns `{ ok: true, view }` or `{ ok: false, problems: [{ code, path, message }] }`.
+Its module (`src/viz/spec.ts`) imports nothing from Solid, so Node tools and tests can call it; it is
+exported from `solid-ditto/viz`.
 
 ## Package
 
-- `solid-chat-ui/viz`: `VizView` (draws a parsed view), `VizBlock` (parses text, then draws), and
-  one component per kind (`Ranking`, `Intervals`, `Ladder`, `Heatmap`, `Series`, `Scatter`,
-  `ViewTable`) that apps can also use directly with typed props.
-- `solid-chat-ui/viz/spec`: `parseView`, the TypeScript types, `VIEW_GUIDE`, and a JSON Schema file.
-- Still no runtime dependencies: SVG drawn by hand, as Monopole's charts are. Monopole's
-  `charts/common.ts` (`scale`, `niceStep`, `median`, `pressKeys`) moves in.
-- New tokens: `--sc-good`, `--sc-warn`, `--sc-series-0` … `--sc-series-7`, `--sc-heat` (the
-  color heat cells mix toward). `themes/prompting-time.css` maps them.
+- `solid-ditto/viz`: `ViewFigure` (draws a checked view), `ViewBlock` (checks text, then draws),
+  `validateView`, `parseViewBlocks`, `AGENT_GUIDE`, and the TypeScript types. The per-kind
+  components stay internal until an app needs one with typed props.
+- No new runtime dependencies: SVG drawn by hand, ported from Golem's charts (`charts/common.ts`:
+  `scale`, `niceStep`, `pressKeys`). The larger view's dialog uses the core's Zag.js dialog.
+- New colors, viz only: `--dt-series-1` … `--dt-series-16`, `--dt-good`, `--dt-bad`, `--dt-warn`,
+  `--dt-neutral`, and `--dt-heat` (the color heat cells mix toward), light and dark, in
+  `src/viz/viz.css`.
 
 | Monopole chart today | Becomes |
 | --- | --- |
@@ -346,7 +350,7 @@ and tests can call it.
 | `RunTimeline.tsx` | `series` with `x.kind: "time"` |
 | `ScoreDistributions.tsx` | stays in Monopole for now; a `dots` kind later if a second app needs it |
 
-## Open choices, with options
+## The choices as posed on 2026-12-09
 
 ### 1. How expressive is the format?
 
@@ -368,7 +372,7 @@ and tests can call it.
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. Fenced `sc-view` block in text (proposed default)** | works in every transcript and every harness; survives copy and export | the agent can write broken JSON; checked late |
+| **A. Fenced `ditto-view` block (then `sc-view`) in text (proposed default)** | works in every transcript and every harness; survives copy and export | the agent can write broken JSON; checked late |
 | B. A tool call | checked at call time; typed | needs a tool the agent can call; transcripts from other harnesses have none |
 | Both | best of each | two paths to test |
 
@@ -379,19 +383,33 @@ DESIGN.md allows three meanings of color: danger, the accent, and neutrals. Char
 
 | Option | For | Against |
 | --- | --- | --- |
-| **A. Add `--sc-good`, `--sc-warn`, `--sc-series-*` for viz only (proposed)** | matches Monopole's charts and Braintrust/LangSmith green and red | breaks the three-meanings rule for the chat components unless scoped to viz |
+| **A. Add good, warn, and series colors for viz only (proposed; built as `--dt-*`)** | matches Monopole's charts and Braintrust/LangSmith green and red | breaks the three-meanings rule for the chat components unless scoped to viz |
 | B. Keep three meanings; use shapes and words for good and warn | the rule stays | weaker at a glance; most trackers readers know use green and red |
 
-## Choices for you
+## Decided 2026-12-10
 
-1. Fixed kinds (option 1A), starting with `ranking`, `intervals`, `ladder`, `table`, then
-   `heatmap`, `series`, `scatter`?
-2. A `compare` block in Monopole plans with the built-in references (base, known order, labels,
-   another member) and metrics above (option 2C)? And which metric the judge study should have
-   used: `rung_gap` or `pairwise_order`, given they crown opposite judges?
-3. Fenced `sc-view` blocks as the chat format, with a Monopole tool call or action later (option 3)?
-4. Green, orange, and 8 series colors as viz-only tokens (option 4A)?
-5. Over-limit views rejected with a problem rather than truncated?
-6. The viz code in this repository under `solid-chat-ui/viz`, or a separate package
-   (`solid-chat-viz`) so chat-only apps don't carry it? The export path keeps it out of their
-   bundle either way.
+1. **Fixed kinds** (option 1A): `ranking` (leaderboard with optional ranges), `intervals`, `ladder`
+   (one line per member across the rungs in their known order, which shows above the chart),
+   `heatmap` (a click on a cell or a row writes its values), `series` (with a dashed best-so-far
+   option), `scatter` (with an optional agreement diagonal), `table`, and an `experiment` composite:
+   question, what is compared, verdict, leaderboard, and child views, drawn compact in chat or full
+   in a panel.
+2. **Metrics are computed by the app** (Golem) and passed in; agents may attach extra views
+   (option 2C). The library computes only what drawing needs: sorting, best so far, ranks, and
+   rungs out of order.
+3. **Fenced `ditto-view` blocks** in chat (option 3A), renamed from `sc-view`, with `parseViewBlocks`,
+   `ViewBlock`, `validateView`, and `AGENT_GUIDE`.
+4. **More colors, scoped to viz** (beyond option 4A): 16 categorical colors in light and dark, each
+   with a marker shape and the item's number so color is never the only signal, and green, red,
+   orange, and gray tone words written beside the mark.
+5. **Large views are never cut silently.** Instead of the per-kind limits above: tables and
+   heatmaps show their first rows with "Show all N rows"; charts scroll inside their box; every
+   view's box has a drag handle that also takes the arrow keys, and "Open larger" calls the app's
+   `onOpenLarger(view)` (Golem shows it in its right panel) or opens a full-size dialog. Only views
+   over 1 MB are rejected, with the summary and the reason.
+6. The code lives in this repository as `solid-ditto/viz`, a separate entry, so chat-only apps don't
+   load it.
+
+Still open: Golem's `compare` block (section "How a hill-climb plan names what it compares") and
+which metric the judge study should lead with, `rung_gap` or `pairwise_order`. The gallery's
+leaderboard uses `pairwise_order`.

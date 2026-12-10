@@ -1,0 +1,35 @@
+// solid-ditto/viz: charts that apps and agents describe in JSON. Import "solid-ditto/styles.css"
+// once per page; the charts read the --sc-* tokens and the --dt-* palette in it.
+export { AGENT_GUIDE } from "./guide";
+export { parseViewBlocks, VIEW_FENCE, type ViewBlockMatch } from "./blocks";
+export {
+  MAX_VIEW_BYTES,
+  validateView,
+  VIEW_KINDS,
+  type Axis,
+  type ChartView,
+  type ExperimentView,
+  type HeatCell,
+  type HeatmapView,
+  type IntervalsView,
+  type LadderMember,
+  type LadderView,
+  type Metric,
+  type Problem,
+  type ProblemCode,
+  type RankingView,
+  type ScatterPoint,
+  type ScatterView,
+  type SeriesLine,
+  type SeriesPoint,
+  type SeriesView,
+  type TableCell,
+  type TableColumn,
+  type TableView,
+  type Tone,
+  type ValidateResult,
+  type ValueRow,
+  type View,
+  type ViewKind,
+} from "./spec";
+export { ViewBlock, ViewFigure, type ViewBlockProps, type ViewFigureProps } from "./ViewFigure";

@@ -1,0 +1,253 @@
+import * as dialog from "@zag-js/dialog";
+import { createMemo, createSignal, createUniqueId, For, Match, omit, Show, Switch } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { spread, useMachine } from "../zag";
+import { formatNumber } from "./common";
+import { DataTable, Frame, type TableModel, type ViewContext } from "./Frame";
+import { Heatmap } from "./Heatmap";
+import { Ladder } from "./Ladder";
+import { Rows } from "./Rows";
+import { Scatter } from "./Scatter";
+import { Series } from "./Series";
+import { validateView, type ExperimentView, type TableView, type View } from "./spec";
+
+export interface ViewFigureProps {
+  /** A view validateView accepted. */
+  view: View;
+  /** compact (default) for a chat message: an experiment lists its views, and every view has "Open larger". full for a panel or the larger view: everything drawn, no "Open larger". */
+  mode?: "compact" | "full";
+  /** Shows the view in the app's own larger place, such as a side panel. Without it, "Open larger" opens a dialog. */
+  onOpenLarger?: (view: View) => void;
+  /** Called with a picked mark's ref, from a button in the mark's details. Without it, refs are ignored. */
+  onPick?: (ref: string) => void;
+  /** The words on that button. Default "Open". */
+  pickLabel?: string;
+  /** How many rows tables and heatmaps show before "Show all". Default 12. */
+  rowLimit?: number;
+}
+
+/** table: the rows as the view gives them, numbers with their column's decimals. */
+function Table(props: { view: TableView; ctx: ViewContext }) {
+  const model = (): TableModel => {
+    const { columns, rows } = props.view.data;
+    const valueOf = (cell: TableView["data"]["rows"][number][number]) => (cell !== null && typeof cell === "object" ? cell : { value: cell });
+    return {
+      columns: columns.map((column, index) => ({ label: column.unit ? `${column.label} (${column.unit})` : column.label, numeric: rows.some((row) => typeof valueOf(row[index]).value === "number") })),
+      rows: rows.map((row) =>
+        row.map((cell, index) => {
+          const { value, tone, words } = valueOf(cell) as { value: string | number | null; tone?: undefined; words?: string };
+          return { text: typeof value === "number" ? formatNumber(value, columns[index].decimals) : (value ?? "—"), tone, words, numeric: typeof value === "number" };
+        }),
+      ),
+    };
+  };
+  return (
+    <Frame view={props.view} ctx={props.ctx}>
+      <DataTable model={model()} limit={props.ctx.rowLimit} label={props.view.title} />
+    </Frame>
+  );
+}
+
+/** One view of any kind, drawn with the context it's given. */
+function Chart(props: { view: View; ctx: ViewContext }) {
+  return (
+    <Switch>
+      <Match when={props.view.kind === "ranking" || props.view.kind === "intervals" ? (props.view as Parameters<typeof Rows>[0]["view"]) : null}>{(view) => <Rows view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "ladder" && props.view}>{(view) => <Ladder view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "heatmap" && props.view}>{(view) => <Heatmap view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "series" && props.view}>{(view) => <Series view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "scatter" && props.view}>{(view) => <Scatter view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "table" && props.view}>{(view) => <Table view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "experiment" && props.view}>{(view) => <Experiment view={view()} ctx={props.ctx} />}</Match>
+    </Switch>
+  );
+}
+
+/**
+ * experiment: the question, what is compared, and the verdict, then the leaderboard. Compact, it
+ * lists its other views by title and summary, with "Open larger" for all of them; full, it draws
+ * them.
+ */
+function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
+  const id = createUniqueId();
+  // Its parts draw inside it, so they don't each offer "Open larger".
+  const inner = () => ({ ...props.ctx, openLarger: undefined });
+  const views = () => props.view.data.views ?? [];
+  return (
+    <article class="dt-view dt-experiment" data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
+      <header class="dt-caption">
+        <span class="dt-title" id={`${id}-title`}>
+          {props.view.title}
+        </span>
+        <span class="dt-summary" id={`${id}-summary`}>
+          {props.view.summary}
+        </span>
+      </header>
+      <dl class="dt-facts">
+        <dt>Question</dt>
+        <dd>{props.view.data.question}</dd>
+        <dt>Compared</dt>
+        <dd>{props.view.data.compared}</dd>
+        <dt>Verdict</dt>
+        <dd>{props.view.data.verdict}</dd>
+      </dl>
+      <Show when={props.view.data.leaderboard}>{(leaderboard) => <Rows view={leaderboard()} ctx={inner()} />}</Show>
+      <Show when={views().length}>
+        <Show
+          when={props.ctx.mode === "full"}
+          fallback={
+            <section class="dt-children" aria-label={`${props.view.title}: other views`}>
+              <p class="dt-children-head">
+                {views().length} more {views().length === 1 ? "view" : "views"}
+                {props.ctx.openLarger ? ", in the larger view:" : ":"}
+              </p>
+              <ul>
+                <For each={views()}>
+                  {(child) => (
+                    <li>
+                      <span class="dt-child-title">{child.title}</span>: {child.summary}
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          }
+        >
+          <For each={views()}>{(child) => <Chart view={child} ctx={inner()} />}</For>
+        </Show>
+      </Show>
+      <Show when={props.ctx.openLarger}>
+        <div class="dt-actions">
+          <button type="button" class="sc-button" onClick={() => props.ctx.openLarger?.()}>
+            Open larger
+          </button>
+        </div>
+      </Show>
+      <Show when={props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
+    </article>
+  );
+}
+
+/** The larger view when the app has no place of its own for it: a modal dialog with Zag.js's focus handling; Esc closes it and the focus goes back. */
+function LargerDialog(props: { open: boolean; title: string; onClose: () => void; children: JSX.Element }) {
+  const id = createUniqueId();
+  const api = useMachine(
+    dialog.machine,
+    () => ({
+      id,
+      open: props.open,
+      onOpenChange: (details: dialog.OpenChangeDetails) => {
+        if (!details.open) props.onClose();
+      },
+    }),
+    dialog.connect,
+  );
+  return (
+    <>
+      <div ref={spread(() => api().getBackdropProps())} class="dt-dialog-backdrop" />
+      <div ref={spread(() => api().getPositionerProps())} class="dt-dialog-positioner">
+        <section ref={spread(() => api().getContentProps())} class="dt-dialog">
+          <div class="dt-dialog-head">
+            <h2 ref={spread(() => api().getTitleProps())} class="dt-dialog-title">
+              {props.title}
+            </h2>
+            <button ref={spread(() => api().getCloseTriggerProps())} class="sc-button">
+              Close
+            </button>
+          </div>
+          <Show when={props.open}>{props.children}</Show>
+        </section>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Draws a view that validateView accepted: its title and summary, the chart, "Show as table", and
+ * "Open larger", which calls onOpenLarger or opens a dialog with the view drawn full.
+ */
+export function ViewFigure(props: ViewFigureProps) {
+  const [large, setLarge] = createSignal(false);
+  const mode = () => props.mode ?? "compact";
+  const ctx = createMemo<ViewContext>(() => ({
+    mode: mode(),
+    rowLimit: props.rowLimit ?? 12,
+    pickLabel: props.pickLabel ?? "Open",
+    onPick: props.onPick,
+    openLarger: mode() === "compact" ? () => (props.onOpenLarger ? props.onOpenLarger(props.view) : setLarge(true)) : undefined,
+  }));
+  return (
+    <div class="dt-figure">
+      <Chart view={props.view} ctx={ctx()} />
+      <Show when={mode() === "compact" && !props.onOpenLarger}>
+        <LargerDialog open={large()} title={props.view.title} onClose={() => setLarge(false)}>
+          <ViewFigure view={props.view} mode="full" onPick={props.onPick} pickLabel={props.pickLabel} rowLimit={props.rowLimit} />
+        </LargerDialog>
+      </Show>
+    </div>
+  );
+}
+
+export interface ViewBlockProps extends Omit<ViewFigureProps, "view"> {
+  /** The JSON from a ditto-view block. */
+  source: string;
+  /** While the block is still arriving: until the JSON is whole and valid it says "Drawing chart…" instead of its problems. */
+  streaming?: boolean;
+}
+
+/**
+ * A ditto-view block's JSON, checked and drawn. A view that fails the check shows its title and
+ * summary if it has them, every problem, and the raw JSON (unless it is too large to show).
+ */
+export function ViewBlock(props: ViewBlockProps) {
+  const rest = omit(props, "source", "streaming");
+  const result = createMemo(() => validateView(props.source));
+  const view = () => {
+    const checked = result();
+    return checked.ok ? checked.view : null;
+  };
+  return (
+    <Show when={result().ok || !props.streaming} fallback={<p class="dt-drawing" role="status">Drawing chart…</p>}>
+      <Show when={view()} fallback={<Problems source={props.source} result={result()} />}>
+        {(view) => <ViewFigure view={view()} {...rest} />}
+      </Show>
+    </Show>
+  );
+}
+
+/** How many problems show before "and N more". */
+const PROBLEMS_SHOWN = 20;
+
+function Problems(props: { source: string; result: ReturnType<typeof validateView> }) {
+  const failed = () => (props.result.ok ? null : props.result);
+  const problems = () => failed()?.problems ?? [];
+  return (
+    <div class="dt-view dt-problems" role="group" aria-label={`Chart that could not be drawn${failed()?.title ? `: ${failed()!.title}` : ""}`}>
+      <Show when={failed()?.title}>{(title) => <span class="dt-title">{title()}</span>}</Show>
+      <Show when={failed()?.summary}>{(summary) => <span class="dt-summary">{summary()}</span>}</Show>
+      <p>
+        <span class="dt-tone" data-tone="bad">
+          Can't draw this chart
+        </span>
+        : {problems().length === 1 ? "1 problem" : `${problems().length} problems`}.
+      </p>
+      <ul class="dt-problem-list">
+        <For each={problems().slice(0, PROBLEMS_SHOWN)}>
+          {(problem) => (
+            <li>
+              <code>{problem.path || "/"}</code> {problem.message} <span class="dt-code">({problem.code})</span>
+            </li>
+          )}
+        </For>
+      </ul>
+      <Show when={problems().length > PROBLEMS_SHOWN}>
+        <p>And {problems().length - PROBLEMS_SHOWN} more.</p>
+      </Show>
+      <Show when={!problems().some((problem) => problem.code === "too_large")}>
+        <pre class="dt-raw" tabindex={0} aria-label="The view's JSON">
+          <code>{props.source}</code>
+        </pre>
+      </Show>
+    </div>
+  );
+}

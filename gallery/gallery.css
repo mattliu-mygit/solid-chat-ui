@@ -81,3 +81,8 @@ body {
 .g-nav {
   padding: 12px 24px;
 }
+
+.g-note {
+  margin: 0;
+  color: var(--sc-text-muted);
+}

@@ -1,4 +1,4 @@
-// Serves the gallery, opens its chat page and its core page in Chromium and WebKit, runs axe (color
+// Serves the gallery, opens its chat, core, and viz pages in Chromium and WebKit, runs axe (color
 // contrast included, which jsdom can't check), drives the keyboard paths, and saves screenshots.
 // Usage: node scripts/check-gallery.mjs [screenshot-dir]
 import { readFileSync } from "node:fs";
@@ -12,6 +12,7 @@ const server = await createServer({ server: { port: 5191, strictPort: true }, lo
 await server.listen();
 const url = "http://localhost:5191/gallery/index.html";
 const coreUrl = "http://localhost:5191/gallery/core.html";
+const vizUrl = "http://localhost:5191/gallery/viz.html";
 let failed = false;
 const fail = (message) => {
   failed = true;
@@ -144,6 +145,60 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if (errors.length) fail(`${name} core page errors: ${errors.join("; ")}`);
   else console.log(`ok ${name} core: keyboard paths, no page errors`);
   await page.screenshot({ path: `${out}/ditto-core-gallery-${name}-dark.png`, fullPage: true });
+
+  // The viz page draws every view kind in a light and a dark theme, each its own --sc-* subtree.
+  errors.length = 0;
+  await page.goto(vizUrl);
+  await page.getByRole("figure", { name: "Judges by rung pairs ordered right", exact: true }).first().waitFor();
+  await page.addScriptTag({ content: axeSource });
+  const vizViolations = await page.evaluate(async () => {
+    const found = [];
+    for (const mode of ["light", "dark"]) {
+      const result = await window.axe.run({ include: [[`[data-theme="${mode}"]`]] }, { rules: { region: { enabled: false } } });
+      found.push(...result.violations.map((v) => `${mode} ${v.id} (${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`));
+    }
+    return found;
+  });
+  if (vizViolations.length) fail(`${name} viz axe: ${vizViolations.join("; ")}`);
+  else console.log(`ok ${name} viz axe: no violations, color contrast included`);
+  const vizLight = page.getByRole("group", { name: "light theme" });
+  const leaders = vizLight.getByRole("figure", { name: "Judges by rung pairs ordered right", exact: true });
+  // Enter on a row writes its values under the chart.
+  const first = leaders.getByRole("button", { name: /^Rank 1\. swe-2-medium/ });
+  await first.focus();
+  await page.keyboard.press("Enter");
+  const details = leaders.locator(".dt-details");
+  if ((await first.getAttribute("aria-pressed")) !== "true" || !(await details.textContent())?.includes("swe-2-medium: 0.91 rung pairs in order")) fail(`${name} viz: Enter on a ranking row didn't show its details (${await details.textContent()})`);
+  // Show all: the heatmap shows its first 12 judges, then all 20.
+  const heat = vizLight.getByRole("figure", { name: "Mean closeness, judge by rung", exact: true });
+  const heatRows = heat.getByRole("table").locator("tbody tr");
+  if ((await heatRows.count()) !== 12) fail(`${name} viz: the heatmap didn't start with its first 12 rows`);
+  await heat.getByRole("button", { name: "Show all 20 rows" }).click();
+  if ((await heatRows.count()) !== 20) fail(`${name} viz: Show all didn't show the heatmap's 20 rows`);
+  // Show as table swaps the chart for its table and back.
+  await leaders.getByRole("button", { name: "Show as table" }).click();
+  if (!(await leaders.getByRole("table", { name: "Judges by rung pairs ordered right, as a table" }).isVisible())) fail(`${name} viz: Show as table didn't show the table`);
+  await leaders.getByRole("button", { name: "Show as chart" }).click();
+  if (!(await first.isVisible())) fail(`${name} viz: Show as chart didn't bring the chart back`);
+  // Open larger opens a dialog with the view; Esc closes it and the focus goes back to the button.
+  const larger = leaders.getByRole("button", { name: "Open larger" });
+  await larger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Judges by rung pairs ordered right", exact: true });
+  const opened = await dialog.waitFor({ timeout: 2000 }).then(() => true, () => false);
+  if (!opened) fail(`${name} viz: Open larger didn't open the dialog`);
+  else {
+    if (!(await dialog.getByRole("button", { name: /^Rank 1\. swe-2-medium/ }).isVisible())) fail(`${name} viz: the dialog doesn't draw the view`);
+    await page.waitForFunction(() => document.activeElement?.closest("[role=dialog]"), null, { timeout: 2000 }).catch(() => fail(`${name} viz: the dialog didn't take the focus`));
+    await page.keyboard.press("Escape");
+    const closed = await dialog.waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false);
+    if (!closed) fail(`${name} viz: Esc didn't close the dialog`);
+    const back = await page.waitForFunction((el) => el === document.activeElement, await larger.elementHandle(), { timeout: 2000 }).then(() => true, () => false);
+    if (!back) fail(`${name} viz: after Esc the focus didn't go back to Open larger (focus on ${await focusedName()})`);
+  }
+  if (errors.length) fail(`${name} viz page errors: ${errors.join("; ")}`);
+  else console.log(`ok ${name} viz: keyboard paths, no page errors`);
+  await page.screenshot({ path: `${out}/ditto-viz-gallery-${name}.png`, fullPage: true });
   await browser.close();
 }
 await server.close();

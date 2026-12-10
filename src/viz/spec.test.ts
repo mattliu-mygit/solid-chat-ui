@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { experiment, heatmap, intervals, ladder, ranking, scatter, series, table } from "../../gallery/viz-fixtures";
+import { parseViewBlocks } from "./blocks";
+import { AGENT_GUIDE } from "./guide";
+import { MAX_VIEW_BYTES, validateView, type Problem } from "./spec";
+
+const codes = (input: unknown) => {
+  const result = validateView(input);
+  return result.ok ? [] : result.problems.map((p: Problem) => `${p.code} ${p.path}`);
+};
+
+const base = { ditto_view: 1, kind: "ranking", title: "T", summary: "S.", data: { rows: [{ id: "a", label: "A", value: 1 }] } };
+
+describe("validateView", () => {
+  it("accepts every gallery fixture, as objects and as text", () => {
+    for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, experiment]) {
+      expect(codes(view)).toEqual([]);
+      expect(validateView(JSON.stringify(view))).toMatchObject({ ok: true, view: { kind: view.kind } });
+    }
+  });
+
+  it("accepts every example in AGENT_GUIDE", () => {
+    const examples = [...AGENT_GUIDE.matchAll(/```json\n(.*)\n```/g)].map((m) => m[1]);
+    expect(examples).toHaveLength(7);
+    for (const example of examples) expect(codes(example)).toEqual([]);
+  });
+
+  it("rejects an unknown kind, keeping the title and summary for the page", () => {
+    expect(validateView({ ...base, kind: "pie" })).toEqual({ ok: false, title: "T", summary: "S.", problems: [expect.objectContaining({ code: "unknown_kind", path: "/kind" })] });
+  });
+
+  it("rejects an unknown version, text that isn't JSON, and JSON that isn't an object", () => {
+    expect(codes({ ...base, ditto_view: 2 })).toEqual(["unknown_version /ditto_view"]);
+    expect(codes('{"ditto_view": 1,')).toEqual(["not_json "]);
+    expect(codes("[1, 2]")).toEqual(["not_object "]);
+  });
+
+  it("rejects a view over 1 MB whole, with the reason, and never cuts it", () => {
+    const rows = Array.from({ length: 20_000 }, (_, i) => ({ id: `row-${i}`, label: `a judge with a long name number ${i}`, value: i }));
+    const big = { ...base, data: { rows } };
+    expect(JSON.stringify(big).length).toBeGreaterThan(MAX_VIEW_BYTES);
+    const result = validateView(big);
+    expect(result).toMatchObject({ ok: false, title: "T", summary: "S.", problems: [{ code: "too_large", path: "" }] });
+    expect(validateView(JSON.stringify(big))).toMatchObject({ ok: false, problems: [{ code: "too_large" }] });
+    // Many rows under the limit are fine: nothing else is limited.
+    expect(codes({ ...base, data: { rows: rows.slice(0, 2_000) } })).toEqual([]);
+  });
+
+  it("names each bad encoding with its path", () => {
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: "0.91" }] } })).toEqual(["wrong_type /data/rows/0/value"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: Number.NaN }] } })).toEqual(["not_finite /data/rows/0/value"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, color: "#f00" }] } })).toEqual(["unknown_field /data/rows/0/color"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, tone: "green" }] } })).toEqual(["bad_value /data/rows/0/tone"]);
+    expect(codes({ ...base, title: undefined })).toEqual(["missing /title"]);
+    expect(codes({ ...base, title: "x".repeat(201) })).toEqual(["too_long /title"]);
+    expect(codes({ ...base, data: { rows: [base.data.rows[0], base.data.rows[0]] } })).toEqual(["duplicate_id /data/rows/1/id"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, lo: 2, hi: 0 }] } })).toEqual(["bad_range /data/rows/0"]);
+  });
+
+  it("checks lengths, rungs, points, and times against each other", () => {
+    expect(codes({ ...heatmap, data: { ...heatmap.data, cells: [[1, 2]] } })).toContain("bad_shape /data/cells");
+    expect(codes({ ...table, data: { ...table.data, rows: [["only one"]] } })).toEqual(["bad_shape /data/rows/0"]);
+    expect(codes({ ...ladder, data: { ...ladder.data, members: [{ id: "x", label: "X", values: { verbatim: 5, excellent: 4 } }] } })).toEqual(["bad_value /data/members/0/values/excellent"]);
+    expect(codes({ ...series, data: { ...series.data, lines: [{ id: "a", label: "A", points: [[1, 2, 3]] }] } })).toEqual(["bad_shape /data/lines/0/points/0"]);
+    expect(codes({ ...series, data: { x: { label: "day", kind: "time" }, lines: [{ id: "a", label: "A", points: [["yesterday", 2]] }] } })).toEqual(["bad_time /data/lines/0/points/0/0"]);
+    expect(codes({ ...series, data: { x: { label: "day", kind: "time" }, lines: [{ id: "a", label: "A", points: [["2026-12-10T09:00:00Z", 2]] }] } })).toEqual([]);
+  });
+
+  it("checks an experiment's leaderboard and child views, and refuses nested experiments", () => {
+    expect(codes({ ...experiment, data: { ...experiment.data, leaderboard: { ...table, ditto_view: undefined } } })).toContain("bad_value /data/leaderboard/kind");
+    expect(codes({ ...experiment, data: { ...experiment.data, views: [{ ...experiment, ditto_view: undefined }] } })).toEqual(["bad_value /data/views/0/kind"]);
+    expect(codes({ ...experiment, data: { ...experiment.data, views: [{ ...ranking, ditto_view: undefined, data: { rows: [{ id: "a" }] } }] } })).toEqual([
+      "missing /data/views/0/data/rows/0/label",
+      "missing /data/views/0/data/rows/0/value",
+    ]);
+  });
+});
+
+describe("parseViewBlocks", () => {
+  const view = JSON.stringify(base);
+
+  it("finds each ditto-view block with its offsets and checked view", () => {
+    const text = `Intro.\n\n\`\`\`ditto-view\n${view}\n\`\`\`\n\nMiddle.\n\n~~~~ ditto-view\n{"kind": "pie"}\n~~~~\n`;
+    const blocks = parseViewBlocks(text);
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toMatchObject({ source: view, closed: true, result: { ok: true } });
+    expect(text.slice(blocks[0].start, blocks[0].end)).toBe(`\`\`\`ditto-view\n${view}\n\`\`\``);
+    expect(blocks[1].result).toMatchObject({ ok: false, problems: [{ code: "unknown_kind" }] });
+  });
+
+  it("skips other languages and a ditto-view inside another fence", () => {
+    const text = "````markdown\n```ditto-view\n{}\n```\n````\n\n```json\n{}\n```\n";
+    expect(parseViewBlocks(text)).toEqual([]);
+  });
+
+  it("reports a block still streaming as open, unchecked", () => {
+    const text = `Here:\n\`\`\`ditto-view\n{"ditto_view": 1, "ki`;
+    expect(parseViewBlocks(text)).toEqual([{ source: '{"ditto_view": 1, "ki', start: 6, end: text.length, closed: false, result: null }]);
+  });
+});

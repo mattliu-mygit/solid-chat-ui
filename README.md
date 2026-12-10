@@ -2,14 +2,15 @@
 
 Ditto (`solid-ditto` on npm) is a set of Solid 2 components for apps that show agents' work: core
 controls (buttons, fields, menus, dialogs, tabs, Markdown, diffs), chat (the conversation, live
-steps, the composer with steer and queue, permission prompts), and next, charts and experiments
-([docs/viz-design.md](docs/viz-design.md)). Components only: your app keeps the state and talks to
+steps, the composer with steer and queue, permission prompts), and charts and experiments that
+apps and agents describe in JSON. Components only: your app keeps the state and talks to
 its own backend; the components draw what you pass and call you back when the user acts.
 
 - Solid 2 (`solid-js` and `@solidjs/web` 2.0.1 or later) as peer dependencies.
 - No shadow DOM of its own and no Tailwind. Every input is a plain element, so your page's keyboard
   handling sees it. (`Diff` draws inside `@pierre/diffs`'s shadow DOM.)
-- Themed with CSS variables: Sigil's `--s-*` for the core controls, `--sc-*` for the chat.
+- Themed with CSS variables: Sigil's `--s-*` for the core controls, `--sc-*` for the chat and the
+  charts, and `--dt-*` for the charts' series palette and tone colors.
 - Nothing opens on hover; every control has a visible label or an accessible name.
 
 Design notes and the reasoning behind each component: [docs/DESIGN.md](docs/DESIGN.md).
@@ -18,11 +19,12 @@ Design notes and the reasoning behind each component: [docs/DESIGN.md](docs/DESI
 | --- | --- |
 | `solid-ditto` | core controls and shared helpers: `Button`, `IconButton`, `Checkbox`, `TextField`, `NumberField`, `Textarea`, `Select`, `StatusDot`, `ListRow`, `Tabs`, `Menu`, `ConfirmDialog`, `CommandPalette`, `CopyButton`, `Markdown`, `Diff`, the icons, `Kbd`, `formatElapsed`, `excerptFile`, `highlightCode`, `parsePatchFiles`, the settings-form helpers, `applyTheme`, `tokens` |
 | `solid-ditto/chat` | `ChatView`, `Thread`, `Message`, `StreamingText`, `Steps`, `Step`, `StatusLine`, `Composer`, `Queue`, `ApprovalCard`, `Quote`, `EmptyState`, `Suggestions`, `ErrorNotice`, `CodeBlock` |
-| `solid-ditto/styles.css` | all the CSS: the Katagami fonts, Sigil's `--s-*` variables and element defaults, the core controls' styles, and the chat's `--sc-*` tokens and styles |
+| `solid-ditto/viz` | `ViewFigure`, `ViewBlock`, `validateView`, `parseViewBlocks`, `AGENT_GUIDE`, `VIEW_FENCE`, `VIEW_KINDS`, `MAX_VIEW_BYTES`, and the view types |
+| `solid-ditto/styles.css` | all the CSS: the Katagami fonts, Sigil's `--s-*` variables and element defaults, the core controls' styles, the chat's `--sc-*` tokens and styles, and the charts' `--dt-*` colors and styles |
 | `solid-ditto/themes/prompting-time.css` | the chat drawn with the core's `--s-*` variables, as Prompting Time draws it |
 
-The root doesn't export the chat, and the chat imports `CopyButton`, `Kbd`, and the time helpers from
-the core.
+The root doesn't export the chat or the charts. The chat imports `CopyButton`, `Kbd`, and the time
+helpers from the core; the charts use the core's dialog and the chat's `--sc-*` tokens.
 
 ## Install
 
@@ -36,9 +38,10 @@ import "solid-ditto/styles.css";
 import "solid-ditto/themes/prompting-time.css";
 import { Button, Markdown } from "solid-ditto";
 import { ChatView, Message } from "solid-ditto/chat";
+import { ViewBlock, validateView } from "solid-ditto/viz";
 ```
 
-Each entry is a compiled ES module (`dist/index.js`, `dist/chat.js`) with its types; Solid stays
+Each entry is a compiled ES module (`dist/index.js`, `dist/chat.js`, `dist/viz.js`) with its types; Solid stays
 external, so the page has one copy. The core's runtime dependencies (`@pierre/diffs`, Zag.js,
 `unified` and remark) are npm dependencies at exact versions, not bundled. The type of `tokens`
 comes from `@sigil-ui/tokens`; install `@sigil-ui/tokens@3.0.0` as a dev dependency to have it typed.
@@ -68,7 +71,10 @@ Solid 2 components that read Sigil's `--s-*` variables and nothing else. Class n
   with `onFoldClick`, `highlights` (CSS Custom Highlights styled with `::highlight(name)`), and
   `onTokenClick` decorate it.
 - **`Markdown`** parses with `unified` (remark and GitHub's extensions) and highlights code with the
-  same Shiki highlighter and theme as `Diff`, which `highlightCode` exports.
+  same Shiki highlighter and theme as `Diff`, which `highlightCode` exports. `fences` draws a code
+  fence's language your way: `{ "ditto-view": (fence) => <ViewBlock source={fence.code}
+  streaming={!fence.closed} /> }`; each renderer gets `code`, `language`, and `closed` (false
+  while the closing fence hasn't arrived).
 - **`CopyButton`** copies `content` and says "Copied" or "Could not copy. Try again." in a status
   beside the button. The status is there, empty, from the start, so screen readers announce its
   words, and it says nothing for a copy of text that has changed since, as in a streaming reply.
@@ -327,6 +333,92 @@ Layout only. The status line is focusable, so you can move the focus to it after
 The class names `sc-button` (with `data-variant="primary"`) and `sc-link` are public, for your own
 buttons inside the slots.
 
+## Viz
+
+Charts that an app or an agent describes in JSON (a "view"), checked and drawn the same way in
+every app. The design and its reasons: [docs/viz-design.md](docs/viz-design.md). The library keeps
+no data and computes no statistics: the app (or the agent) passes every number in.
+
+```tsx
+import { AGENT_GUIDE, ViewBlock, ViewFigure, validateView, type View } from "solid-ditto/viz";
+
+// A view your app built, such as an experiment's result:
+<ViewFigure view={view} onOpenLarger={(v) => showInPanel(v)} onPick={(ref) => openStep(ref)} />
+// In the panel:
+<ViewFigure view={view} mode="full" />
+// A view an agent wrote in a message, through Ditto's Markdown:
+<Markdown content={reply} fences={{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }} />
+```
+
+### The format
+
+````md
+```ditto-view
+{ "ditto_view": 1, "kind": "ranking", "title": "Judges by rung pairs ordered right",
+  "summary": "swe-2-medium orders the most pairs right.",
+  "metric": { "label": "pairs in order", "better": "higher", "min": 0, "max": 1 },
+  "data": { "rows": [ { "id": "swe2", "label": "swe-2-medium", "value": 0.91, "lo": 0.87, "hi": 0.95 } ] } }
+```
+````
+
+Every view has `ditto_view: 1`, a `kind`, a `title` (≤ 200 characters), a one-sentence `summary`
+(≤ 1,000), an optional `metric` (`label`, `unit`, `better`, `min`, `max`, `decimals`) and `note`,
+and its `data`. Rows, lines, and cells may carry a `tone` (`good`, `bad`, `warn`, `neutral`) and
+`words`, written beside the mark; a `ref` on a row, line, or point reaches only `onPick`.
+
+| Kind | Draws | `data` |
+| --- | --- | --- |
+| `ranking` | a leaderboard, best first by `metric.better`, with ranks and optional ranges | `rows: [{ id, label, value, lo?, hi?, n?, group?, extra? }]` |
+| `intervals` | each row's value and 95% range, in the given order, against a dashed reference | `reference?: { value, label }`, `rows` as ranking |
+| `ladder` | one line per member across rungs in their known order (shown above the chart); lower rungs scored above higher ones are "out of order" | `order` (best first; a nested array is a tie), `members: [{ id, label, values, value?, items? }]`, `value_label?` |
+| `heatmap` | rows × columns, each number on a stronger color for higher (or better) values | `rows`, `columns`, `cells` (one array per row; `null` is not measured), `row_label?`, `column_label?` |
+| `series` | lines over an `index`, `number`, or `time` x, with optional ranges and a dashed best so far | `x: { label, kind? }`, `lines: [{ id, label, points: [[x, y] or [x, y, lo, hi]] }]`, `derive?: "best_so_far"` |
+| `scatter` | points, identical ones merged and counted, with an optional agreement diagonal | `x`, `y` (`{ label, min?, max? }`), `points: [{ id, x, y, label?, group?, count? }]`, `diagonal?` |
+| `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
+| `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict`, `leaderboard?` (a ranking view), `views?` |
+
+`AGENT_GUIDE` is this format as a page of Markdown, with an example per kind, for an agent's prompt.
+
+### Checking
+
+`validateView(json)` takes text or a parsed value and returns `{ ok: true, view }` or `{ ok: false,
+problems: [{ code, path, message }], title?, summary? }`, with a JSON Pointer `path` and a code:
+`not_json`, `too_large`, `not_object`, `unknown_version`, `unknown_kind`, `missing`,
+`unknown_field`, `wrong_type`, `not_finite`, `bad_value`, `too_long`, `duplicate_id`, `bad_shape`
+(lengths that don't match), `bad_range` (`lo` above `hi`), `bad_time`. Its module imports nothing
+from Solid. A view's JSON may be up to 1 MB (`MAX_VIEW_BYTES`); nothing else is limited.
+`parseViewBlocks(markdown)` returns each `ditto-view` block with its `source`, `start` and `end`
+offsets, `closed`, and its `result` once closed.
+
+### Drawing
+
+| `ViewFigure` prop | Default | |
+| --- | --- | --- |
+| `view` | required | a view `validateView` accepted |
+| `mode` | `"compact"` | `compact` for chat: "Open larger" on every view, an experiment lists its views; `full` for a panel or the dialog |
+| `onOpenLarger(view)` | | your larger place; without it, "Open larger" opens a dialog, which Esc closes, giving the focus back |
+| `onPick(ref)`, `pickLabel` | , `"Open"` | a button in a picked mark's details calls it with the mark's `ref` |
+| `rowLimit` | `12` | rows tables and heatmaps show before "Show all N rows" |
+
+`ViewBlock` takes the same props plus `source` (the block's JSON) and `streaming`: while streaming,
+JSON that doesn't check yet shows "Drawing chart…". A view that fails shows its title, summary,
+every problem, and its raw JSON (not for one over 1 MB).
+
+Every view shows its title and summary above the chart, sits in a box that scrolls and that a drag
+handle (or its arrow keys, Home to reset) makes taller, and has "Show as table". Marks are buttons
+with their whole meaning in their names; a click or Enter writes their values under the chart.
+Lines and groups are picked from a numbered legend; the heatmap is one Tab stop moved with the
+arrow keys. Nothing shows on hover alone.
+
+### Colors
+
+`--dt-series-1` … `--dt-series-16` are the categorical palette, each 4.5:1 on `--sc-bg` in light and
+dark; the item at index i takes color i mod 16, marker shape i mod 6 (circle, square, triangle,
+diamond, triangle down, cross), and its number. `--dt-good`, `--dt-bad`, `--dt-warn`, and
+`--dt-neutral` color tone words, 4.5:1 on the background and the surface; `--dt-heat` is the color
+heatmap cells mix toward. Set any of them on `:root` or an ancestor; they follow `data-theme` as the
+`--sc-*` tokens do (`src/viz/theme.test.ts` checks the contrast).
+
 ## Theming
 
 The core controls read Sigil's `--s-*` variables, which `styles.css` defines on the root element
@@ -378,8 +470,9 @@ The chat tokens:
 | `--sc-thread-padding`, `--sc-user-max`, `--sc-composer-max-height`, `--sc-composer-font-size`, `--sc-quote-max-height`, `--sc-detail-max-height`, `--sc-steps-font-size`, `--sc-steps-color` | |
 | `--sc-duration` | Jump to latest's fade; nothing moves under Reduce motion |
 
-Color carries three meanings at most: danger, the accent, and neutrals. Running work brightens
-instead of taking a color.
+In the chat, color carries three meanings at most: danger, the accent, and neutrals. Running work
+brightens instead of taking a color. The charts add their series palette and tone words, always
+with shapes, numbers, or words beside them (see Viz).
 
 One prefix for both, such as `--dt-*`, is not done yet: the apps' own CSS reads `--s-*` in about
 870 places, so renaming it would touch every app for no change on screen.
@@ -420,9 +513,9 @@ Changes in behavior:
 npm install
 npm test                          # vitest: behavior, keys, ARIA, axe, theme contrast, theme files
 npm run typecheck
-npm run gallery                   # chat: http://localhost:5190/gallery/index.html, core: /gallery/core.html
+npm run gallery                   # chat: http://localhost:5190/gallery/index.html, core: /gallery/core.html, viz: /gallery/viz.html
 npm run check:gallery             # axe with color contrast, keyboard paths, in Chrome and WebKit
-npm run build                     # dist/index.js, dist/chat.js, dist/types
+npm run build                     # dist/index.js, dist/chat.js, dist/viz.js, dist/types
 ```
 
 After changing `theme.ts`, run `npx vitest run src/theme.test.ts -u` to rewrite `src/theme/sigil.css`

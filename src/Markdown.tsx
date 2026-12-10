@@ -13,9 +13,28 @@ const processor = unified().use(remarkParse).use(remarkGfm).use(remarkRehype);
 const MAX_HIGHLIGHT_LENGTH = 16_384;
 const tableParts = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
 
+/** What a fence renderer gets: the code between the fences, its language, and whether the closing fence has arrived. */
+export interface FenceProps {
+  code: string;
+  language: string;
+  /** False while the closing fence hasn't arrived, as in a streaming reply. */
+  closed: boolean;
+}
+
 export interface MarkdownProps {
   /** Markdown source, such as a model's reply. It is untrusted: it cannot run code, embed pages, or load images. */
   content: string;
+  /**
+   * Renderers for fenced code blocks by language, in place of the code block, such as
+   * `{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }`.
+   */
+  fences?: Record<string, (props: FenceProps) => JSX.Element>;
+}
+
+/** What rendering a node needs from the Markdown around it. */
+interface Context {
+  content: string;
+  fences?: MarkdownProps["fences"];
 }
 
 /**
@@ -29,31 +48,49 @@ export function Markdown(props: MarkdownProps) {
   return (
     <div class="pt-markdown">
       <For each={blocks()} keyed={false}>
-        {(block) => <Block node={block()} />}
+        {(block) => <Block node={block()} context={props} />}
       </For>
     </div>
   );
 }
 
-function Block(props: { node: RootContent }) {
+function Block(props: { node: RootContent; context: Context }) {
   const code = createMemo(() => (props.node.type === "element" ? codeOf(props.node) : null));
   return (
-    <Show when={code()} fallback={<>{props.node.type === "doctype" ? null : renderNode(props.node)}</>}>
-      {(found) => <CodeBlock code={found().code} language={found().language} />}
+    <Show when={code()} fallback={<>{props.node.type === "doctype" ? null : renderNode(props.node, props.context)}</>}>
+      {(found) => <Fence element={props.node as Element} code={found().code} language={found().language} context={props.context} />}
     </Show>
   );
 }
 
-function renderNode(node: ElementContent): JSX.Element {
+/** A fenced code block: the app's renderer for its language, else the code block. */
+function Fence(props: { element: Element; code: string; language: string; context: Context }) {
+  const renderer = () => props.context.fences?.[props.language];
+  return (
+    <Show when={renderer()} fallback={<CodeBlock code={props.code} language={props.language} />}>
+      {(render) => <Dynamic component={render()} code={props.code} language={props.language} closed={closed(props.element, props.context.content)} />}
+    </Show>
+  );
+}
+
+/** Whether a code block's closing fence is in the source: its last line is a fence of three or more backticks or tildes. */
+function closed(element: Element, content: string): boolean {
+  const { start, end } = element.position ?? {};
+  if (start?.offset === undefined || end?.offset === undefined) return true;
+  const lines = content.slice(start.offset, end.offset).split("\n");
+  return lines.length > 1 && /^[ \t>]*(`{3,}|~{3,})\s*$/.test(lines[lines.length - 1]);
+}
+
+function renderNode(node: ElementContent, context: Context): JSX.Element {
   if (node.type === "text") return node.value;
   if (node.type !== "element") return null;
   // Line breaks between table rows and cells are not content, and a table cannot hold text there.
   const children = () =>
-    (tableParts.has(node.tagName) ? node.children.filter((child) => child.type !== "text" || child.value.trim() !== "") : node.children).map(renderNode);
+    (tableParts.has(node.tagName) ? node.children.filter((child) => child.type !== "text" || child.value.trim() !== "") : node.children).map((child) => renderNode(child, context));
   switch (node.tagName) {
     case "pre": {
       const code = codeOf(node);
-      return code ? <CodeBlock code={code.code} language={code.language} /> : <pre>{children()}</pre>;
+      return code ? <Fence element={node} code={code.code} language={code.language} context={context} /> : <pre>{children()}</pre>;
     }
     case "img":
       return <span class="pt-markdown-image">{node.properties.alt ? `[Image: ${String(node.properties.alt)}]` : "[Image]"}</span>;

@@ -1,0 +1,75 @@
+// SVG and list pieces the line charts (ladder, series) and scatter share.
+import { For, Show } from "solid-js";
+import { formatNumber, seriesColor, shapeOf, shapePath } from "./common";
+import { ToneWord } from "./Frame";
+import type { Tone } from "./spec";
+
+/** A marker of the item at index: its color and its shape. */
+export function Mark(props: { index: number; x: number; y: number; r?: number; class?: string }) {
+  return <path class={props.class} d={shapePath(shapeOf(props.index), props.x, props.y, props.r ?? 4)} fill={seriesColor(props.index)} />;
+}
+
+/** The marker alone, for a legend or a key. */
+export function Swatch(props: { index: number }) {
+  return (
+    <svg class="dt-swatch" viewBox="-7 -7 14 14" aria-hidden="true">
+      <path d={shapePath(shapeOf(props.index), 0, 0, 5)} fill={seriesColor(props.index)} />
+    </svg>
+  );
+}
+
+/** Horizontal grid lines with their values at the left, and the axis's name rotated beside them. */
+export function YAxis(props: { ticks: number[]; y: (value: number) => number; left: number; right: number; label?: string }) {
+  return (
+    <g class="dt-axis">
+      <For each={props.ticks}>
+        {(tick) => (
+          <>
+            <line class="dt-grid" x1={props.left} x2={props.right} y1={props.y(tick)} y2={props.y(tick)} />
+            <text x={props.left - 6} y={props.y(tick) + 4} text-anchor="end">
+              {formatNumber(tick)}
+            </text>
+          </>
+        )}
+      </For>
+    </g>
+  );
+}
+
+export interface LegendItem {
+  id: string;
+  index: number;
+  label: string;
+  /** After the label, such as the member's metric value. */
+  value?: string;
+  tone?: Tone;
+  words?: string;
+  /** The button's whole accessible name. */
+  aria: string;
+}
+
+/**
+ * The key to a chart's lines or groups: each item's marker, number, and label, as a button that
+ * picks it (and picks it off again). It is the keyboard's way to every line.
+ */
+export function Legend(props: { label: string; items: LegendItem[]; picked: string | null; onPick: (id: string | null) => void }) {
+  return (
+    <ol class="dt-legend" aria-label={props.label}>
+      <For each={props.items}>
+        {(item) => (
+          <li>
+            <button type="button" class="dt-legend-item" aria-pressed={props.picked === item.id ? "true" : "false"} aria-label={item.aria} onClick={() => props.onPick(props.picked === item.id ? null : item.id)}>
+              <Swatch index={item.index} />
+              <span class="dt-legend-number">{item.index + 1}</span>
+              <span class="dt-label">{item.label}</span>
+              <Show when={item.value}>
+                <span class="dt-value">{item.value}</span>
+              </Show>
+              <ToneWord tone={item.tone} words={item.words} />
+            </button>
+          </li>
+        )}
+      </For>
+    </ol>
+  );
+}

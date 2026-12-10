@@ -1,7 +1,7 @@
 {
   "name": "solid-ditto",
-  "version": "0.1.0",
-  "description": "Ditto: Solid 2 components for apps that show agents' work: core controls, chat, and (soon) charts and experiments. Components only; the app keeps the state.",
+  "version": "0.2.0",
+  "description": "Ditto: Solid 2 components for apps that show agents' work: core controls, chat, and charts and experiments that agents describe in JSON. Components only; the app keeps the state.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -34,6 +34,10 @@
       "types": "./dist/types/chat/index.d.ts",
       "default": "./dist/chat.js"
     },
+    "./viz": {
+      "types": "./dist/types/viz/index.d.ts",
+      "default": "./dist/viz.js"
+    },
     "./styles.css": "./src/styles.css",
     "./themes/prompting-time.css": "./src/themes/prompting-time.css",
     "./package.json": "./package.json"
@@ -42,6 +46,7 @@
     "dist",
     "src/*.css",
     "src/chat/chat.css",
+    "src/viz/viz.css",
     "src/theme/sigil.css",
     "src/themes/*.css",
     "src/icons.LICENSE",

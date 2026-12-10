@@ -1,9 +1,9 @@
 # Ditto design
 
 Ditto (`solid-ditto`) holds Solid 2 components for apps that show agents' work: the core controls
-that were `@prompting-time/ui` (root import, documented in README.md's Core section) and the chat
-that was `solid-chat-ui` (`solid-ditto/chat`), which the rest of this document describes. Charts
-and experiments come next ([viz-design.md](viz-design.md)).
+that were `@prompting-time/ui` (root import, documented in README.md's Core section), the chat
+that was `solid-chat-ui` (`solid-ditto/chat`), which the rest of this document describes, and
+charts and experiments (`solid-ditto/viz`, designed in [viz-design.md](viz-design.md)).
 
 The chat: plain Solid 2 components for an agent chat: the conversation list, messages, the live steps an agent
 takes, the composer, the queue of messages waiting to send, and permission prompts. Each app keeps
@@ -41,6 +41,16 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
   experiment come next, per [viz-design.md](viz-design.md). This replaces "It does not depend on
   `@prompting-time/ui`" above: the chat now uses the core's `CopyButton`, and the two keep their
   own CSS variables (`--s-*` for the core, `--sc-*` for the chat).
+- 2026-12-10: build `solid-ditto/viz` as [viz-design.md](viz-design.md)'s "Decided 2026-12-10"
+  records: seven fixed view kinds plus an `experiment` composite, no chart grammar; the app (Golem)
+  computes metrics and agents may attach views; views travel in chat as fenced `ditto-view` blocks
+  (`parseViewBlocks`, `ViewBlock`, `validateView`, `AGENT_GUIDE`); a 16-color palette with marker
+  shapes and numbers, and green, red, orange, and gray tone words, scoped to viz (`--dt-*`), so the
+  three meanings of color below still hold for the core and the chat; large views are never cut
+  silently ("Show all", scrolling boxes the reader can make taller, "Open larger"), and only views
+  over 1 MB are refused. Every view has a title and a one-sentence summary above the chart, "Show as
+  table", details on click or Enter (never hover), and SVG drawn by hand, ported from Golem's
+  charts. Ditto's `Markdown` gains a `fences` prop so an app can draw a fence language its own way.
 
 ## Follow the frontier agents
 
@@ -315,15 +325,15 @@ themes keep text, muted text, and danger at 4.5:1 or more on the background and 
 
 ## Packaging
 
-- Two ESM entries, `solid-ditto` (`dist/index.js`) and `solid-ditto/chat` (`dist/chat.js`), with
-  shared code in `dist/chunks`, `dist/types`, and `styles.css` / `themes/*.css` as files. Vite
+- Three ESM entries, `solid-ditto` (`dist/index.js`), `solid-ditto/chat` (`dist/chat.js`), and
+  `solid-ditto/viz` (`dist/viz.js`), with shared code in `dist/chunks`, `dist/types`, and `styles.css` / `themes/*.css` as files. Vite
   library mode compiles the JSX. No `solid` export condition: with one, an app's
   `@solidjs/vite-plugin` keeps the package out of Vite's dependency pre-bundling, and in the dev
   server micromark's development build then imports the CommonJS `debug` package raw and the page
   fails to load (tried 2026-12-09 with Vite 8.2.2 and the plugin 3.0.1).
 - Peer dependencies `solid-js` and `@solidjs/web` `^2.0.1`; developed against exactly 2.0.1, with
   `@solidjs/compiler` and `@solidjs/signals` pinned to 2.0.1 as the apps do.
-- The chat has no runtime dependencies. The core depends on `@pierre/diffs`, Zag.js, `unified`, and
+- The chat has no runtime dependencies; the viz uses only the core's Zag.js dialog. The core depends on `@pierre/diffs`, Zag.js, `unified`, and
   remark at exact versions; they and Solid stay external to the build.
 
 ## Not in scope now

@@ -7,12 +7,12 @@ const external = [...Object.keys(pkg.peerDependencies), ...Object.keys(pkg.depen
 
 export default defineConfig({
   plugins: [solid()],
-  // `npm run gallery` serves gallery/index.html (chat) and gallery/core.html here.
+  // `npm run gallery` serves gallery/index.html (chat), gallery/core.html, and gallery/viz.html here.
   server: { host: "localhost", port: 5190, strictPort: true },
-  // `npm run build` compiles the core controls to dist/index.js and the chat to dist/chat.js; code
-  // both use is in dist/chunks.
+  // `npm run build` compiles the core controls to dist/index.js, the chat to dist/chat.js, and the
+  // charts to dist/viz.js; code more than one uses is in dist/chunks.
   build: {
-    lib: { entry: { index: "src/index.ts", chat: "src/chat/index.ts" }, formats: ["es"] },
+    lib: { entry: { index: "src/index.ts", chat: "src/chat/index.ts", viz: "src/viz/index.ts" }, formats: ["es"] },
     rolldownOptions: { external, output: { chunkFileNames: "chunks/shared-[hash].js" } },
   },
   test: {

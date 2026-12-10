@@ -13,7 +13,7 @@ export { NumberField, TextField, type FieldProps, type NumberFieldProps, type Te
 export * from "./icons";
 export { Kbd } from "./Kbd";
 export { ListRow, type ListRowProps } from "./ListRow";
-export { Markdown, type MarkdownProps } from "./Markdown";
+export { Markdown, type FenceProps, type MarkdownProps } from "./Markdown";
 export { Menu, type MenuItem, type MenuProps } from "./Menu";
 export { Select, type SelectOption, type SelectProps } from "./Select";
 export { StatusDot, type Status, type StatusDotProps } from "./StatusDot";
