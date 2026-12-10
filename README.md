@@ -1,38 +1,109 @@
-# solid-chat-ui
+# Ditto
 
-Plain Solid 2 components for an agent chat: the scrolling conversation, messages, the live steps an
-agent takes, a working line, the composer, the queue of messages waiting to send, permission
-prompts, and ChatView, which puts them together. Your app keeps the conversation state and talks to its own backend; the components draw
-what you pass and call you back when the user acts.
+Ditto (`solid-ditto` on npm) is a set of Solid 2 components for apps that show agents' work: core
+controls (buttons, fields, menus, dialogs, tabs, Markdown, diffs), chat (the conversation, live
+steps, the composer with steer and queue, permission prompts), and next, charts and experiments
+([docs/viz-design.md](docs/viz-design.md)). Components only: your app keeps the state and talks to
+its own backend; the components draw what you pass and call you back when the user acts.
 
-- Solid 2 (`solid-js` and `@solidjs/web` 2.0.1 or later) as peer dependencies. No other dependencies.
-- No shadow DOM and no Tailwind. Every input is a plain element, so your page's keyboard handling sees it.
-- No markdown or code highlighting inside. You pass your own renderer as children.
-- Themed with `--sc-*` CSS variables. Light and dark defaults keep text at 4.5:1 contrast or more.
+- Solid 2 (`solid-js` and `@solidjs/web` 2.0.1 or later) as peer dependencies.
+- No shadow DOM of its own and no Tailwind. Every input is a plain element, so your page's keyboard
+  handling sees it. (`Diff` draws inside `@pierre/diffs`'s shadow DOM.)
+- Themed with CSS variables: Sigil's `--s-*` for the core controls, `--sc-*` for the chat.
+- Nothing opens on hover; every control has a visible label or an accessible name.
 
 Design notes and the reasoning behind each component: [docs/DESIGN.md](docs/DESIGN.md).
+
+| Import | What |
+| --- | --- |
+| `solid-ditto` | core controls and shared helpers: `Button`, `IconButton`, `Checkbox`, `TextField`, `NumberField`, `Textarea`, `Select`, `StatusDot`, `ListRow`, `Tabs`, `Menu`, `ConfirmDialog`, `CommandPalette`, `CopyButton`, `Markdown`, `Diff`, the icons, `Kbd`, `formatElapsed`, `excerptFile`, `highlightCode`, `parsePatchFiles`, the settings-form helpers, `applyTheme`, `tokens` |
+| `solid-ditto/chat` | `ChatView`, `Thread`, `Message`, `StreamingText`, `Steps`, `Step`, `StatusLine`, `Composer`, `Queue`, `ApprovalCard`, `Quote`, `EmptyState`, `Suggestions`, `ErrorNotice`, `CodeBlock` |
+| `solid-ditto/styles.css` | all the CSS: the Katagami fonts, Sigil's `--s-*` variables and element defaults, the core controls' styles, and the chat's `--sc-*` tokens and styles |
+| `solid-ditto/themes/prompting-time.css` | the chat drawn with the core's `--s-*` variables, as Prompting Time draws it |
+
+The root doesn't export the chat, and the chat imports `CopyButton`, `Kbd`, and the time helpers from
+the core.
 
 ## Install
 
 ```sh
-npm install solid-chat-ui
+npm install solid-ditto
 ```
 
 ```ts
-import "solid-chat-ui/styles.css";
-// On a page that uses @prompting-time/ui, after its styles:
-import "solid-chat-ui/themes/prompting-time.css";
+import "solid-ditto/styles.css";
+// To draw the chat with the core's theme, as Prompting Time does:
+import "solid-ditto/themes/prompting-time.css";
+import { Button, Markdown } from "solid-ditto";
+import { ChatView, Message } from "solid-ditto/chat";
 ```
 
-## Components
+Each entry is a compiled ES module (`dist/index.js`, `dist/chat.js`) with its types; Solid stays
+external, so the page has one copy. The core's runtime dependencies (`@pierre/diffs`, Zag.js,
+`unified` and remark) are npm dependencies at exact versions, not bundled. The type of `tokens`
+comes from `@sigil-ui/tokens`; install `@sigil-ui/tokens@3.0.0` as a dev dependency to have it typed.
+
+## Core
+
+Solid 2 components that read Sigil's `--s-*` variables and nothing else. Class names start with
+`pt-`.
+
+- **Theme:** Sigil's `default` preset from `@sigil-ui/presets`, with Katagami Text for all text and
+  Katagami Mono for code, a night palette for dark mode, and darker syntax colors in light mode.
+  `theme.ts` merges these, and `@sigil-ui/tokens` compiles the result to CSS variables
+  (`src/theme/sigil.css`) and a typed token object (`src/theme/tokens.ts`). The colors are light
+  or dark as the root element's `data-theme` says, and as the system's setting is while it has
+  neither. `applyTheme(mode)` sets it, with transitions off while the colors change; a Prompting
+  Time plugin page calls it with the `mode` of each `theme` message.
+- **Fonts:** the Katagami WOFF2 files and their license are in `fonts/`, so pages work offline.
+- **Dialogs and menus** get their focus and keyboard behavior from Zag.js state machines, run
+  through Zag's framework-free `VanillaMachine` (`src/zag.ts`), because Zag's Solid adapter targets
+  Solid 1. A menu item can be a radio or checkbox choice; a menu opens from an icon button or a
+  text button with a chevron. `Tabs` follows WAI-ARIA's tabs pattern: you own the selection and
+  draw the selected panel.
+- **`Diff`** wraps `@pierre/diffs` and draws comment threads from its own Solid tree, one keyed
+  portal per thread. It draws a file from its old and new contents, or one file of a unified diff
+  parsed with `parsePatchFiles`; its Shiki theme is `diffTheme`. `css` adds rules inside Pierre's
+  shadow DOM, selecting lines with `diffLineSelector(line, { old, part })`; `separators`, `folds`
+  with `onFoldClick`, `highlights` (CSS Custom Highlights styled with `::highlight(name)`), and
+  `onTokenClick` decorate it.
+- **`Markdown`** parses with `unified` (remark and GitHub's extensions) and highlights code with the
+  same Shiki highlighter and theme as `Diff`, which `highlightCode` exports.
+- **`CopyButton`** copies `content` and says "Copied" or "Could not copy. Try again." in a status
+  beside the button. The status is there, empty, from the start, so screen readers announce its
+  words, and it says nothing for a copy of text that has changed since, as in a streaming reply.
+  `label` (default "Copy") is its text, or its name and tooltip with `iconOnly`; `class` goes on
+  the element around the button and status.
+- **`Select`** keeps showing its `value` when its options change, and shows a value given before
+  its option exists once the option arrives.
+- **Settings form logic** (`settingFields`, `formValue`, `settingValue`, `rangeError`,
+  `changedSettings`, …): the form Prompting Time's Settings tab draws for a plugin, without its
+  controls, so a plugin page can draw the same form from the plugin's settings JSON Schema.
+- **`Kbd`** draws a key or shortcut, such as ⌘↵ inside a button. **`formatElapsed(ms)`** gives
+  "12 s" or "3 min 5 s".
+
+```tsx
+<Button variant="primary" onClick={submit}>Submit review</Button>
+<CopyButton content={answer} label="Copy message" iconOnly />
+<Markdown content={answer} />
+```
+
+## Chat
+
+Plain components for an agent chat: the scrolling conversation, messages, the live steps an agent
+takes, a working line, the composer, the queue of messages waiting to send, permission prompts, and
+ChatView, which puts them together. No markdown or code highlighting inside: pass your own renderer
+(such as the core `Markdown`) as children. Class names start with `sc-`.
+
+### Components
 
 Most components take `class` and pass `id`, `data-*`, and `aria-*` props to their root element. The
 exceptions: Thread passes them to its scroller and `class` to the box around it; Composer and ChatView
-take only `class` and `id` (ChatView's other props go to its parts); CopyButton takes only `class`;
-Kbd takes neither. Labels are props with English defaults, except the Queue's own buttons (Send
-now, Edit, Remove, Resume, Clear, Save, Cancel) and CopyButton's "Copied", which are fixed English.
+take only `class` and `id` (ChatView's other props go to its parts). Labels are props with English
+defaults, except the Queue's own buttons (Send now, Edit, Remove, Resume, Clear, Save, Cancel),
+which are fixed English. `CodeBlock`'s Copy is the core `CopyButton`, drawn with the `--sc-*` tokens.
 
-### ChatView
+#### ChatView
 
 A whole chat in one component: the conversation of your items, a working line with a button to what
 waits for the user, the queue, and the composer. It keeps no messages. You pass the items and the
@@ -70,7 +141,7 @@ it, such as a notice that is an alert. The working line, queue, and composer sit
 scroller, so they stay in view while the reader scrolls up. For history that loads older pages,
 set `thread={{ autoFollow: false, ref }}` and place the reading position with the handle.
 
-### Thread
+#### Thread
 
 The scrolling conversation. It follows the end while the reader is at the end. Scrolling up stops
 following and shows "Jump to latest"; reaching the end follows again.
@@ -92,11 +163,11 @@ following and shows "Jump to latest"; reaching the end follows again.
 | `contentClass` | | class of the column inside the scroller |
 | `ref(handle)` | | `{ element, following(), follow(), scrollToEnd(), scrollTo(top) }` for apps that place the reading position themselves, such as when older pages load above |
 
-### Message
+#### Message
 
 ```tsx
 <Message role="assistant" author="Codex · Auth refactor" meta="AI: Claude Code" time={iso}
-         headerActions={<CopyButton text={answer} label="Copy message" iconOnly />}
+         headerActions={<CopyButton content={answer} label="Copy message" iconOnly />}
          actions={<button class="sc-button">Add as draft comment on config.go:18</button>}>
   <Markdown content={answer} />
 </Message>
@@ -109,7 +180,7 @@ following and shows "Jump to latest"; reaching the end follows again.
 "Assistant message", or "Notice". The user's message sits at the end in a filled box. The `actions`
 row wraps, and each control keeps its whole label.
 
-### StreamingText
+#### StreamingText
 
 ```tsx
 <StreamingText streaming={asking()}><Markdown content={partial()} /></StreamingText>
@@ -119,7 +190,7 @@ row wraps, and each control keeps its whole label.
 It is `aria-busy` while streaming, so screen readers wait for the text to settle. A still cursor
 follows the last text, wherever your renderer put it. `cursor={false}` hides it.
 
-### Steps and Step
+#### Steps and Step
 
 ```tsx
 <Steps label="What the agent did so far">
@@ -141,7 +212,7 @@ follows the last text, wherever your renderer put it. `cursor={false}` hides it.
 Show details / Hide details button (`detailLabel` changes "details"). `noDetail` shows words such as
 "Details weren't captured" in its place. `as="div"` or `as="article"` when the list item is your own.
 
-### StatusLine
+#### StatusLine
 
 ```tsx
 <StatusLine label="Asking…" since={ask.started_at} slowAfter={10_000} elapsed>
@@ -152,7 +223,7 @@ Show details / Hide details button (`detailLabel` changes "details"). `noDetail`
 After `slowAfter` ms since `since` it reads "Asking… still working" (`slowText` changes the words).
 `elapsed` adds ticking seconds, hidden from screen readers. Only the words are a status region.
 
-### Composer
+#### Composer
 
 ```tsx
 <Composer value={draft()} onInput={setDraft} onSubmit={send}
@@ -211,7 +282,7 @@ and its sources.
           onStop={running() ? stop : undefined} />
 ```
 
-### Queue
+#### Queue
 
 ```tsx
 <Queue items={queued()} paused={pauseReason()} onResume={resume} onClear={clear}
@@ -224,7 +295,7 @@ Remove. `paused`: `null` while the queue runs; a reason, or `""` for "Queue paus
 while it waits for Resume. The editor takes the focus with the caret at the end; ⌘↵ saves; Esc
 cancels and calls `preventDefault()`, so a panel-level Esc handler can skip it.
 
-### ApprovalCard
+#### ApprovalCard
 
 ```tsx
 <ApprovalCard title="Run pnpm test" source="Codex" scope="Workspace"
@@ -238,7 +309,7 @@ cancels and calls `preventDefault()`, so a panel-level Esc handler can skip it.
 Layout only. The status line is focusable, so you can move the focus to it after responding.
 `headingLevel` (default 4).
 
-### Quote, EmptyState, Suggestions, ErrorNotice, CodeBlock, CopyButton, Kbd
+#### Quote, EmptyState, Suggestions, ErrorNotice, CodeBlock
 
 ```tsx
 <Quote source="Selected in internal/cacheconfig/config.go:18">{text}</Quote>
@@ -247,22 +318,25 @@ Layout only. The status line is focusable, so you can move the focus to it after
 </EmptyState>
 <ErrorNotice title="Failed:" onRetry={retry}>whooper ask gave no answer.</ErrorNotice>
 <CodeBlock code={source} language="go">{highlighted}</CodeBlock>
-<CopyButton text={answer} label="Copy message" iconOnly />
-<Kbd>⌘↵</Kbd>
 ```
 
 - `Suggestions` renders nothing without items; `render(item)` draws an item your way; `showLabel={false}` keeps the heading for screen readers only.
 - `ErrorNotice`'s words are an alert; Retry comes after them, outside the alert.
 - `CodeBlock` highlights nothing: pass your highlighted code as children, or it shows the plain code.
-- `CopyButton` reports "Copied" or "Couldn't copy. Try again." in a status, and stays silent for a copy of text that changed meanwhile, as in a streaming reply.
 
 The class names `sc-button` (with `data-variant="primary"`) and `sc-link` are public, for your own
 buttons inside the slots.
 
 ## Theming
 
-Set any token on `:root` or an ancestor, usually to your own variable. The defaults use `:where()`,
-so your rule always wins.
+The core controls read Sigil's `--s-*` variables, which `styles.css` defines on the root element
+(`src/theme/sigil.css`); your app's own CSS can read them too. The chat reads `--sc-*` tokens,
+light and dark by default in their own neutral palette. `themes/prompting-time.css` sets every
+`--sc-*` token to a `--s-*` variable, so the chat and the core controls share one theme and its
+light and dark switch; this is how Prompting Time, Whooper, and Monopole draw it.
+
+Set any `--sc-*` token on `:root` or an ancestor, usually to your own variable. The defaults use
+`:where()`, so your rule always wins.
 
 ```css
 :root {
@@ -277,8 +351,10 @@ whose theme they should follow. The four layout tokens with defaults from other 
 unset until you set them.
 
 Light is the default. Dark applies under `[data-theme="dark"]` on any ancestor, or with the system's
-dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps every token to
-`@prompting-time/ui`'s `--s-*` variables; copy it to map to another theme.
+dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps every token to the
+core's `--s-*` variables; copy it to map to another theme.
+
+The chat tokens:
 
 | Token | Use |
 | --- | --- |
@@ -305,13 +381,50 @@ dark setting unless `[data-theme="light"]`. `themes/prompting-time.css` maps eve
 Color carries three meanings at most: danger, the accent, and neutrals. Running work brightens
 instead of taking a color.
 
+One prefix for both, such as `--dt-*`, is not done yet: the apps' own CSS reads `--s-*` in about
+870 places, so renaming it would touch every app for no change on screen.
+
+## Migrating from solid-chat-ui and @prompting-time/ui
+
+`solid-ditto` 0.1.0 holds `solid-chat-ui` 0.3.0 and `@prompting-time/ui` 0.2.2. The CSS is the two
+packages' CSS in the order apps imported them, so a page that imported both draws the same.
+
+| Before | After |
+| --- | --- |
+| `import "@prompting-time/ui/styles.css"` and `import "solid-chat-ui/styles.css"` | `import "solid-ditto/styles.css"` |
+| `import "solid-chat-ui/themes/prompting-time.css"` | `import "solid-ditto/themes/prompting-time.css"` |
+| `import { … } from "@prompting-time/ui"` | `import { … } from "solid-ditto"` |
+| `import { ChatView, Message, … } from "solid-chat-ui"` | `import { ChatView, Message, … } from "solid-ditto/chat"` |
+| `import { CopyButton, Kbd, formatElapsed } from "solid-chat-ui"` | `import { CopyButton, Kbd, formatElapsed } from "solid-ditto"` |
+| `"@prompting-time/ui": "0.2.2"`, `"solid-chat-ui": "0.3.0"` in `package.json` | `"solid-ditto": "0.1.0"` |
+| Vitest `server.deps.inline: ["@prompting-time/ui", "solid-chat-ui"]` | `server.deps.inline: ["solid-ditto"]` |
+
+Changes in behavior:
+
+- **One `CopyButton`**, the core's: `<CopyButton content={…} label="…" iconOnly />`. From
+  `solid-chat-ui`, rename `text` to `content`; the failure reads "Could not copy. Try again." instead
+  of "Couldn't copy. Try again.", and the classes are `pt-copy` and `pt-button` / `pt-icon-button`
+  instead of `sc-copy` and `sc-button` / `sc-icon-button`. From `@prompting-time/ui`, `label` is now
+  optional (default "Copy"), `class` is new, and the status element is always there, empty until a
+  copy (it was added at the first copy).
+- `.sc-icon-button` and `.sc-copy-status` are gone; nothing in the chat draws them now.
+- The `--s-*`, `--sc-*`, `pt-*`, and `sc-*` names are unchanged.
+- `@pierre/diffs`, Zag.js, `unified`, and remark are npm dependencies now instead of bundled into
+  `dist/index.js`, so the app's lockfile pins them, and `Diff`'s and `parsePatchFiles`'s types
+  resolve without installing `@pierre/diffs` yourself.
+
+
 ## Develop
 
 ```sh
 npm install
-npm test                          # vitest: behavior, keys, ARIA, axe, theme contrast
+npm test                          # vitest: behavior, keys, ARIA, axe, theme contrast, theme files
 npm run typecheck
-npm run gallery                   # every component, light and dark: http://localhost:5190/gallery/index.html
+npm run gallery                   # chat: http://localhost:5190/gallery/index.html, core: /gallery/core.html
 npm run check:gallery             # axe with color contrast, keyboard paths, in Chrome and WebKit
-npm run build                     # dist/index.js and dist/types
+npm run build                     # dist/index.js, dist/chat.js, dist/types
 ```
+
+After changing `theme.ts`, run `npx vitest run src/theme.test.ts -u` to rewrite `src/theme/sigil.css`
+and `src/theme/tokens.ts`. Solid 2 and its packages publish almost daily; pin releases at least 7
+days old, including Solid's own dependencies, which `overrides` in `package.json` pins.

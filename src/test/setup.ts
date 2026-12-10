@@ -19,3 +19,10 @@ afterEach(() => {
     throw new Error(`Solid reported ${reads.length} untracked ${reads.length === 1 ? "read" : "reads"}:\n${reads.map(where).join("\n")}`);
   }
 });
+
+// jsdom has no ResizeObserver; Zag.js positions menus with Floating UI, which observes sizes.
+globalThis.ResizeObserver ??= class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};

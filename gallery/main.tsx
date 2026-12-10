@@ -5,10 +5,8 @@ import {
   ChatView,
   CodeBlock,
   Composer,
-  CopyButton,
   EmptyState,
   ErrorNotice,
-  Kbd,
   Message,
   Queue,
   Quote,
@@ -21,7 +19,8 @@ import {
   type ChatItemContext,
   type QueueItem,
   type StepTone,
-} from "../src";
+} from "../src/chat";
+import { CopyButton, Kbd } from "../src";
 import "../src/styles.css";
 import "./gallery.css";
 import { ANSWER, CODEX_STREAM, GO, QUOTE, STREAM, TOOL_STEPS } from "./fixtures";
@@ -88,7 +87,7 @@ function Chat() {
         <Message
           role="assistant"
           meta="AI: Claude Code"
-          headerActions={<CopyButton text={ANSWER} label="Copy message" iconOnly />}
+          headerActions={<CopyButton content={ANSWER} label="Copy message" iconOnly />}
           actions={<button type="button" class="sc-button">Add as draft comment on config.go:18</button>}
         >
           <Markdown content={ANSWER} />
@@ -294,7 +293,7 @@ function Theme(props: { mode: "light" | "dark" }) {
   const [answered, setAnswered] = createSignal<string | null>(null);
   return (
     <div class="g-theme" data-theme={props.mode} role="group" aria-label={`${props.mode} theme`}>
-      <h1>solid-chat · {props.mode}</h1>
+      <h1>Ditto chat · {props.mode}</h1>
       <Section title="Thread, messages, live steps, streaming text, queue, composer">
         <Chat />
       </Section>
@@ -354,10 +353,15 @@ function Theme(props: { mode: "light" | "dark" }) {
 
 render(
   () => (
-    <main class="g-page">
-      <Theme mode="light" />
-      <Theme mode="dark" />
-    </main>
+    <>
+      <header class="g-nav">
+        <a href="./core.html">Core components</a>
+      </header>
+      <main class="g-page">
+        <Theme mode="light" />
+        <Theme mode="dark" />
+      </main>
+    </>
   ),
   document.getElementById("root")!,
 );

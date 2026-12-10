@@ -1,8 +1,7 @@
-/* The --sc-* tokens as @prompting-time/ui's Sigil theme draws them: import after
-   "solid-chat-ui/styles.css" on a page that loads "@prompting-time/ui/styles.css".
-   Every value is one of Sigil's --s-* variables, so Prompting Time's light and dark switch
-   (data-theme on the root) carries over. A host with another theme copies this file and points the
-   tokens at its own variables. */
+/* Prompting Time's look for the chat: every --sc-* token as one of Sigil's --s-* variables, which
+   solid-ditto/styles.css defines for the core controls. Import after "solid-ditto/styles.css".
+   Prompting Time's light and dark switch (data-theme on the root) carries over. A host with
+   another theme copies this file and points the tokens at its own variables. */
 :root {
   --sc-bg: var(--s-background);
   --sc-surface: var(--s-surface-elevated);

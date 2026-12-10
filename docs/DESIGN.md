@@ -1,6 +1,11 @@
-# solid-chat-ui design
+# Ditto design
 
-Plain Solid 2 components for an agent chat: the conversation list, messages, the live steps an agent
+Ditto (`solid-ditto`) holds Solid 2 components for apps that show agents' work: the core controls
+that were `@prompting-time/ui` (root import, documented in README.md's Core section) and the chat
+that was `solid-chat-ui` (`solid-ditto/chat`), which the rest of this document describes. Charts
+and experiments come next ([viz-design.md](viz-design.md)).
+
+The chat: plain Solid 2 components for an agent chat: the conversation list, messages, the live steps an agent
 takes, the composer, the queue of messages waiting to send, and permission prompts. Each app keeps
 its own state and talks to its own backend. The library draws what the app hands it and calls the
 app back when the user acts.
@@ -31,6 +36,11 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
 - 2026-12-09: "How do other harnesses do it? Let's emulate them." The keys while the agent works
   follow the comparison in [keyboard-research.md](keyboard-research.md): Esc in the box stops, the
   other of steer and queue moves from Tab to a modified Enter, and Tab moves the focus again.
+- 2026-12-09: combine `solid-chat-ui` and `@prompting-time/ui` into one library, Ditto, published on
+  npm as `solid-ditto`, with sub-paths for core (the root), chat, viz, and experiment. Viz and
+  experiment come next, per [viz-design.md](viz-design.md). This replaces "It does not depend on
+  `@prompting-time/ui`" above: the chat now uses the core's `CopyButton`, and the two keep their
+  own CSS variables (`--s-*` for the core, `--sc-*` for the chat).
 
 ## Follow the frontier agents
 
@@ -106,9 +116,9 @@ Each one is a requirement here:
 ## Components
 
 Most components spread unknown props (`data-*`, `id`, `aria-*`) onto their root element and take
-`class`; README.md lists the exceptions (Thread, Composer, ChatView, CopyButton, Kbd). Labels are
-props with English defaults, except the Queue's own buttons and CopyButton's result. Class names
-start with `sc-`.
+`class`; README.md lists the exceptions (Thread, Composer, ChatView). Labels are props with English
+defaults, except the Queue's own buttons. Class names start with `sc-`. `CopyButton`, `Kbd`, and
+the time helpers are in the core (`src/`), which the chat imports.
 
 ### `Thread`
 
@@ -269,7 +279,7 @@ panel-level Esc doesn't also stop the running answer.
 Layout only: heading, metadata list, body, a wrapping actions row, and a focusable status line the
 app moves the focus to after responding. The response logic stays in the app.
 
-### `Quote`, `EmptyState`, `Suggestions`, `ErrorNotice`, `CodeBlock`, `CopyButton`, `Kbd`
+### `Quote`, `EmptyState`, `Suggestions`, `ErrorNotice`, `CodeBlock`
 
 ```tsx
 <Quote source="Selected in internal/cacheconfig/config.go:18">{text}</Quote>
@@ -277,27 +287,24 @@ app moves the focus to after responding. The response logic stays in the app.
 <Suggestions label="Ask a follow-up" items={questions} onPick={(q) => ask(q)} render={(q) => <Inline text={q} />} />
 <ErrorNotice title="Failed:" onRetry={retry}>whooper ask gave no answer.</ErrorNotice>
 <CodeBlock code={source} language="go">{highlighted}</CodeBlock>
-<CopyButton text={answer} label="Copy message" iconOnly />
-<Kbd>⌘↵</Kbd>
 ```
 
 - `ErrorNotice`: `role="alert"` on the words, Retry after them (not inside the alert).
-- `CodeBlock`: the language label, Copy, and the app's highlighted children, or plain code.
-- `CopyButton`: says "Copied" or "Couldn't copy" in a status; a copy that finishes after the text
-  changed (a streaming reply) says nothing.
+- `CodeBlock`: the language label, Copy, and the app's highlighted children, or plain code. Copy is
+  the core `CopyButton`; `chat.css` draws it with the `--sc-*` tokens inside `.sc-code`.
 
 ## Theming
 
-`styles.css` defines every `--sc-*` token on `:root` with zero specificity (`:where`), light by
+`chat/chat.css`, which `styles.css` imports after the core's CSS, defines every `--sc-*` token on `:root` with zero specificity (`:where`), light by
 default, dark under `[data-theme="dark"]` or the system's dark setting unless
 `[data-theme="light"]`. A host restyles by setting the tokens, usually to its own variables, so its
 light/dark switch carries over. `themes/prompting-time.css` maps every token to
-`@prompting-time/ui`'s `--s-*` variables; both first consumers import it.
+the core's `--s-*` variables; all three consumers import it.
 
 Color has three meanings at most: danger (failed, beside the word "Failed"), accent (the primary
 button), and neutrals. Running work brightens the text instead of taking a color. The default
 themes keep text, muted text, and danger at 4.5:1 or more on the background and the surface
-(`src/theme.test.ts`).
+(`src/chat/theme.test.ts`).
 
 ## Behavior rules (from the designing-ux skill)
 
@@ -308,11 +315,16 @@ themes keep text, muted text, and danger at 4.5:1 or more on the background and 
 
 ## Packaging
 
-- One ESM entry (`dist/index.js`) plus `dist/types`, and `styles.css` / `themes/*.css` as files.
-  Vite library mode compiles the JSX; `solid-js` and `@solidjs/web` stay external.
+- Two ESM entries, `solid-ditto` (`dist/index.js`) and `solid-ditto/chat` (`dist/chat.js`), with
+  shared code in `dist/chunks`, `dist/types`, and `styles.css` / `themes/*.css` as files. Vite
+  library mode compiles the JSX. No `solid` export condition: with one, an app's
+  `@solidjs/vite-plugin` keeps the package out of Vite's dependency pre-bundling, and in the dev
+  server micromark's development build then imports the CommonJS `debug` package raw and the page
+  fails to load (tried 2026-12-09 with Vite 8.2.2 and the plugin 3.0.1).
 - Peer dependencies `solid-js` and `@solidjs/web` `^2.0.1`; developed against exactly 2.0.1, with
   `@solidjs/compiler` and `@solidjs/signals` pinned to 2.0.1 as the apps do.
-- No runtime dependencies.
+- The chat has no runtime dependencies. The core depends on `@pierre/diffs`, Zag.js, `unified`, and
+  remark at exact versions; they and Solid stay external to the build.
 
 ## Not in scope now
 

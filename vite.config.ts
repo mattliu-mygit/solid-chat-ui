@@ -1,15 +1,19 @@
 import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
+import pkg from "./package.json" with { type: "json" };
+
+// Solid and every runtime dependency stay external, so the app's copies are the only ones on the page.
+const external = [...Object.keys(pkg.peerDependencies), ...Object.keys(pkg.dependencies)].map((name) => new RegExp(`^${name}(/|$)`));
 
 export default defineConfig({
   plugins: [solid()],
-  // `npm run gallery` serves gallery/index.html here.
+  // `npm run gallery` serves gallery/index.html (chat) and gallery/core.html here.
   server: { host: "localhost", port: 5190, strictPort: true },
-  // `npm run build` compiles the components to dist/index.js. Solid stays external: the app's copy
-  // is the only one on the page.
+  // `npm run build` compiles the core controls to dist/index.js and the chat to dist/chat.js; code
+  // both use is in dist/chunks.
   build: {
-    lib: { entry: "src/index.ts", formats: ["es"], fileName: "index" },
-    rolldownOptions: { external: [/^solid-js(\/|$)/, /^@solidjs\/web(\/|$)/] },
+    lib: { entry: { index: "src/index.ts", chat: "src/chat/index.ts" }, formats: ["es"] },
+    rolldownOptions: { external, output: { chunkFileNames: "chunks/shared-[hash].js" } },
   },
   test: {
     environment: "jsdom",
