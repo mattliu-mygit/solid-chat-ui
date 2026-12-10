@@ -170,7 +170,8 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   const details = leaders.locator(".dt-details");
   if ((await first.getAttribute("aria-pressed")) !== "true" || !(await details.textContent())?.includes("swe-2-medium: 0.91 rung pairs in order")) fail(`${name} viz: Enter on a ranking row didn't show its details (${await details.textContent()})`);
   // Show all: the heatmap shows its first 12 judges, then all 20.
-  const heat = vizLight.getByRole("figure", { name: "Mean closeness, judge by rung", exact: true });
+  // The first one: the experiment drawn in full holds another.
+  const heat = vizLight.getByRole("figure", { name: "Mean closeness, judge by rung", exact: true }).first();
   const heatRows = heat.getByRole("table").locator("tbody tr");
   if ((await heatRows.count()) !== 12) fail(`${name} viz: the heatmap didn't start with its first 12 rows`);
   await heat.getByRole("button", { name: "Show all 20 rows" }).click();
@@ -196,6 +197,50 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     const back = await page.waitForFunction((el) => el === document.activeElement, await larger.elementHandle(), { timeout: 2000 }).then(() => true, () => false);
     if (!back) fail(`${name} viz: after Esc the focus didn't go back to Open larger (focus on ${await focusedName()})`);
   }
+  // The metric picker from the keyboard: typing a letter on the focused select picks the metric
+  // that starts with it, the rows re-rank, and the live region says so.
+  const judges = vizLight.getByRole("figure", { name: "Judges on the quality ladder, by a metric you pick", exact: true });
+  const metricSelect = judges.getByRole("combobox", { name: "Metric" });
+  await metricSelect.focus();
+  await page.keyboard.press("h");
+  const firstRow = () => judges.getByRole("button", { name: /^Rank / }).first().getAttribute("aria-label");
+  if ((await metricSelect.inputValue()) !== "separation") fail(`${name} viz: typing on the metric picker didn't pick "How clearly it separates rungs"`);
+  else if (!(await firstRow())?.includes("claude-opus-4-8-medium")) fail(`${name} viz: the ranking didn't follow the picked metric (first: ${await firstRow()})`);
+  else if (!(await judges.getByText("Sorted by How clearly it separates rungs, best first.").isVisible())) fail(`${name} viz: the live region didn't say what the list is sorted by`);
+  // The order button from the keyboard: Enter turns the list worst first; rank 1 stays the best.
+  const orderButton = judges.getByRole("button", { name: "Order Best first" });
+  await orderButton.focus();
+  await page.keyboard.press("Enter");
+  if (!(await judges.getByRole("button", { name: "Order Worst first" }).isVisible())) fail(`${name} viz: Enter on the order button didn't turn it worst first`);
+  else if (!(await firstRow())?.includes("qwen-4-coder")) fail(`${name} viz: worst first didn't put the worst judge first (first: ${await firstRow()})`);
+  else if ((await focusedName()) !== "Worst first") fail(`${name} viz: the order button lost the focus (focus on ${await focusedName()})`);
+  // One highlight across facets: Enter on partial in one judge's panel highlights partial in all four.
+  const strips = vizLight.getByRole("figure", { name: "Every score each judge gave, rung by rung", exact: true });
+  const partials = strips.getByRole("button", { name: /^partial: / });
+  await partials.first().focus();
+  await page.keyboard.press("Enter");
+  const pressed = await partials.evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-pressed")));
+  if (pressed.length !== 4 || pressed.some((p) => p !== "true")) fail(`${name} viz: the highlight didn't reach every facet (${pressed.join(", ")})`);
+  // One highlight across an experiment's views: Enter on the leaderboard's swe-2-medium highlights it in the ladder and the bump chart.
+  const full = vizLight.getByRole("article", { name: "Which judge orders the quality ladder best, in full" });
+  await full.getByRole("figure", { name: "Leaderboard" }).getByRole("button", { name: /^Rank .*swe-2-medium/ }).focus();
+  await page.keyboard.press("Enter");
+  for (const child of ["Mean closeness per rung, per judge", "Each judge's rank under the two metrics"]) {
+    const item = full.getByRole("figure", { name: child, exact: true }).getByRole("button", { name: /^1\. swe-2-medium/ });
+    if ((await item.getAttribute("aria-pressed")) !== "true") fail(`${name} viz: the highlight didn't reach "${child}"`);
+  }
+  // The experiment's one picker drives its children: the ladder's members follow it.
+  await full.getByRole("combobox", { name: "Metric" }).focus();
+  await page.keyboard.press("h");
+  const ladderFirst = await full.getByRole("figure", { name: "Mean closeness per rung, per judge", exact: true }).getByRole("list", { name: "Members" }).getByRole("button").first().getAttribute("aria-label");
+  if (!ladderFirst?.startsWith("20. claude-opus-4-8-medium: rank 1")) fail(`${name} viz: the experiment's picker didn't re-sort the ladder (first: ${ladderFirst})`);
+  // The agreement matrix: the arrow keys stay in the lower triangle, and Enter writes the pair's extra values.
+  const matrix = vizLight.getByRole("figure", { name: "How often the judges agree, pair by pair", exact: true }).first();
+  await matrix.locator(".dt-heat [tabindex='0']").focus();
+  for (const key of ["ArrowDown", "ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(key);
+  if ((await focusedName()) !== "claude-sonnet-5-5-medium × claude-opus-4-8-medium: 0.82 weighted kappa") fail(`${name} viz: the matrix's arrow keys left the lower triangle (focus on ${await focusedName()})`);
+  await page.keyboard.press("Enter");
+  if (!(await matrix.locator(".dt-details").textContent())?.includes("exact agreement 0.85")) fail(`${name} viz: Enter on a matrix cell didn't write its extra values`);
   if (errors.length) fail(`${name} viz page errors: ${errors.join("; ")}`);
   else console.log(`ok ${name} viz: keyboard paths, no page errors`);
   await page.screenshot({ path: `${out}/ditto-viz-gallery-${name}.png`, fullPage: true });

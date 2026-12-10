@@ -4,12 +4,12 @@ import "../src/styles.css";
 import "./gallery.css";
 import { Markdown } from "../src";
 import { validateView, ViewBlock, ViewFigure, type View } from "../src/viz";
-import { experiment, heatmap, intervals, ladder, ranking, REPLY, scatter, series, table } from "./viz-fixtures";
+import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
 
 // The viz gallery: every view kind with the judge-ladder study's data, in a light and a dark theme,
 // an experiment drawn compact (as in chat) and full (as in a panel), and an agent's reply with
 // ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView.
-for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, experiment]) {
+for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment]) {
   const result = validateView(view);
   if (!result.ok) throw new Error(`${view.title}: ${JSON.stringify(result.problems)}`);
 }
@@ -34,6 +34,13 @@ function Theme(props: { mode: "light" | "dark" }) {
     ["series", series],
     ["scatter", scatter],
     ["table", table],
+    ["ranking with metrics: pick the metric and the order", judges],
+    ["bump: ranks across the two metrics", bump],
+    ["heatmap, matrix mode: agreement", agreement],
+    ["dist, points in small multiples: one highlight across the facets", strips],
+    ["dist, auto: counts for 1–5 scores", counts],
+    ["dist, auto: raincloud for 60 values a row", latency],
+    ["scatter: frontier, log cost, thinking levels joined", frontier],
   ];
   return (
     <div class="g-theme" data-theme={props.mode} role="group" aria-label={`${props.mode} theme`}>
@@ -48,6 +55,9 @@ function Theme(props: { mode: "light" | "dark" }) {
       <p class="g-note" role="status">
         {picked() ? `Picked: ${picked()}` : "Nothing picked yet."}
       </p>
+      <Section title="experiment, full: one metric picker and one highlight for every view">
+        <ViewFigure view={{ ...experiment, title: "Which judge orders the quality ladder best, in full" }} mode="full" />
+      </Section>
       <Section title="experiment, compact; Open larger goes to the panel beside it">
         <ViewFigure view={experiment} onOpenLarger={setPanel} />
       </Section>

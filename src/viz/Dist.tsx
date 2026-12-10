@@ -1,0 +1,318 @@
+import { createMemo, For, Show } from "solid-js";
+import { formatNumber, place, scaleAxis, toneWord } from "./common";
+import { Frame, PickButton, ToneWord, type TableModel, type ViewContext } from "./Frame";
+import type { DistMode, DistRow, DistView } from "./spec";
+
+/** Under this many values per row, auto draws every value; up to RAINCLOUD_MAX, a raincloud; above, a box. */
+const POINTS_BELOW = 20;
+const RAINCLOUD_MAX = 200;
+/** Whole numbers with at most this many distinct values count as discrete scores. */
+const DISCRETE_LEVELS = 10;
+const DOT = 3.2;
+const DOT_STEP = 7.5;
+/** Values closer than this share of the axis stack as one, in points mode. */
+const STACK_BIN = 1 / 80;
+/** The darkest and lightest count segment, as heat percentages; the text keeps 4.5:1 up to the darkest, as in the heatmap. */
+const LIGHTEST = 8;
+const DARKEST = 45;
+const DENSITY_STEPS = 60;
+
+type Drawn = Exclude<DistMode, "auto">;
+
+const measured = (row: DistRow) => row.values.filter((v): v is number => v !== null);
+
+/** The value at share q of sorted values, interpolating between neighbours (the usual "type 7" rule). */
+function quantile(sorted: readonly number[], q: number): number {
+  const at = (sorted.length - 1) * q;
+  const low = Math.floor(at);
+  return sorted[low] + ((sorted[Math.min(low + 1, sorted.length - 1)] ?? sorted[low]) - sorted[low]) * (at - low);
+}
+
+/** What a box draws: the ends, the quartiles, and the median. Drawing needs them; the producer passes nothing else. */
+function fiveNumbers(values: readonly number[]) {
+  const sorted = [...values].sort((a, b) => a - b);
+  return { min: sorted[0], q1: quantile(sorted, 0.25), median: quantile(sorted, 0.5), q3: quantile(sorted, 0.75), max: sorted[sorted.length - 1] };
+}
+
+/**
+ * The raincloud's outline: a Gaussian kernel density over the axis, with Silverman's bandwidth,
+ * scaled so its peak is 1. Only drawn for 20 or more values, where a smooth outline doesn't invent
+ * much between them.
+ */
+function density(values: readonly number[], min: number, max: number): { at: number; height: number }[] {
+  const n = values.length;
+  const mean = values.reduce((a, b) => a + b, 0) / n;
+  const sd = Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / Math.max(1, n - 1));
+  const { q1, q3 } = fiveNumbers(values);
+  const spread = Math.min(sd, (q3 - q1) / 1.34) || sd || (max - min) / 50;
+  const bandwidth = 0.9 * spread * n ** -0.2 || (max - min) / 50;
+  const points = Array.from({ length: DENSITY_STEPS + 1 }, (_, i) => {
+    const at = min + ((max - min) * i) / DENSITY_STEPS;
+    return { at, height: values.reduce((sum, v) => sum + Math.exp(-0.5 * ((at - v) / bandwidth) ** 2), 0) };
+  });
+  const peak = Math.max(...points.map((p) => p.height)) || 1;
+  return points.map((p) => ({ at: p.at, height: p.height / peak }));
+}
+
+/** auto's choice: counts for discrete scores, points under 20 values a row, raincloud up to 200, box above. */
+export function distMode(data: DistView["data"]): Drawn {
+  if (data.mode && data.mode !== "auto") return data.mode;
+  const all = data.rows.flatMap(measured);
+  if (data.levels || (all.every(Number.isInteger) && new Set(all).size <= DISCRETE_LEVELS)) return "counts";
+  const most = Math.max(0, ...data.rows.map((row) => measured(row).length));
+  return most < POINTS_BELOW ? "points" : most <= RAINCLOUD_MAX ? "raincloud" : "box";
+}
+
+const pct = (share: number) => `${(Math.min(1, Math.max(0, share)) * 100).toFixed(2)}%`;
+
+/**
+ * dist: each row's raw values, one row per member on a shared axis. points: every value as a dot,
+ * equal values stacked, with a median tick (under 20 values a row). counts: a bar per row split into
+ * one segment per discrete score, each segment saying its score and count (scores such as 1 to 5).
+ * box: the middle half as a box, the median as a line, whiskers to the ends. raincloud: a half
+ * density, a thin box, and every value as a dot. mode "auto" picks one by the data. Rows with a
+ * facet draw in one panel per facet; the same id in two facets is the same member, and a click or
+ * Enter highlights it in every panel and every view the figure draws.
+ */
+export function Dist(props: { view: DistView; ctx: ViewContext }) {
+  const data = () => props.view.data;
+  const mode = createMemo(() => distMode(data()));
+  const metric = () => props.view.metric;
+  const levels = createMemo(() => data().levels ?? [...new Set(data().rows.flatMap(measured))].sort((a, b) => a - b));
+  const axis = createMemo(() => {
+    const values = data().rows.flatMap(measured);
+    return scaleAxis(data().levels ? [...values, ...data().levels!] : values, metric() ?? {});
+  });
+  const x = (value: number) => place(axis(), 0, 1)(value);
+  const facets = createMemo(() => {
+    const names = [...new Set(data().rows.map((row) => row.facet))];
+    return names.length === 1 && names[0] === undefined ? [{ name: undefined, rows: data().rows }] : names.map((name) => ({ name: name ?? "Other", rows: data().rows.filter((row) => row.facet === name) }));
+  });
+  const on = (row: DistRow) => props.ctx.choice.highlight().includes(row.id);
+  const anyOn = () => data().rows.some(on);
+  const toggle = (row: DistRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
+  const picked = () => data().rows.find(on) ?? null;
+  const counts = (row: DistRow) => levels().map((level) => ({ level, count: measured(row).filter((v) => v === level).length }));
+  const decimals = () => metric()?.decimals;
+  const words = (row: DistRow) => {
+    const values = measured(row);
+    const missing = row.values.length - values.length;
+    const parts: string[] = [`${values.length} ${values.length === 1 ? "value" : "values"}${missing ? ` (${missing} not measured)` : ""}`];
+    if (values.length) {
+      const five = fiveNumbers(values);
+      if (mode() === "counts")
+        parts.push(
+          counts(row)
+            .map(({ level, count }) => `${formatNumber(level, decimals())}: ${count}`)
+            .join(", "),
+        );
+      else if (mode() === "points") parts.push(values.map((v) => formatNumber(v, decimals())).join(", "), `median ${formatNumber(five.median, decimals())}`);
+      else parts.push(`median ${formatNumber(five.median, decimals())}`, `middle half ${formatNumber(five.q1, decimals())} to ${formatNumber(five.q3, decimals())}`, `range ${formatNumber(five.min, decimals())} to ${formatNumber(five.max, decimals())}`);
+    }
+    if (row.facet) parts.push(`${data().facet_label ?? "facet"} ${row.facet}`);
+    const tone = toneWord(row.tone, row.words);
+    if (tone) parts.push(tone);
+    return parts.join("; ");
+  };
+  const table = (): TableModel => {
+    const faceted = data().rows.some((row) => row.facet !== undefined);
+    const name = metric()?.label ?? "value";
+    const head = [{ label: "Name" }, ...(faceted ? [{ label: data().facet_label ?? "Facet" }] : []), { label: "n", numeric: true }];
+    const lead = (row: DistRow) => [{ text: row.label, tone: row.tone, words: row.words }, ...(faceted ? [{ text: row.facet ?? "" }] : []), { text: String(measured(row).length), numeric: true }];
+    if (mode() === "counts")
+      return {
+        columns: [...head, ...levels().map((level) => ({ label: `${name} ${formatNumber(level, decimals())}`, numeric: true }))],
+        rows: data().rows.map((row) => [...lead(row), ...counts(row).map(({ count }) => ({ text: String(count), numeric: true }))]),
+      };
+    const stats = ["min", "q1", "median", "q3", "max"] as const;
+    const labels = { min: "Min", q1: "Lower quartile", median: "Median", q3: "Upper quartile", max: "Max" };
+    return {
+      columns: [...head, ...stats.map((stat) => ({ label: labels[stat], numeric: true })), ...(mode() === "points" ? [{ label: "Values" }] : [])],
+      rows: data().rows.map((row) => {
+        const values = measured(row);
+        const five = values.length ? fiveNumbers(values) : null;
+        return [
+          ...lead(row),
+          ...stats.map((stat) => ({ text: formatNumber(five?.[stat], decimals()), numeric: true })),
+          ...(mode() === "points" ? [{ text: values.map((v) => formatNumber(v, decimals())).join(", ") }] : []),
+        ];
+      }),
+    };
+  };
+  /** The dots of points mode, equal values stacked upward from the baseline. */
+  const stacks = (row: DistRow) => {
+    const seen = new Map<number, number>();
+    return measured(row).map((value) => {
+      const bin = Math.round(x(value) / STACK_BIN);
+      const level = seen.get(bin) ?? 0;
+      seen.set(bin, level + 1);
+      return { value, level };
+    });
+  };
+  const trackHeight = (row: DistRow) => {
+    if (mode() === "points") return Math.max(24, 8 + DOT_STEP * Math.max(1, ...stacks(row).map((dot) => dot.level + 1)));
+    return mode() === "raincloud" ? 64 : 28;
+  };
+  /** What each row's track draws, worked out once per change: the read happens here, the JSX only places it. */
+  const drawings = createMemo(
+    () =>
+      new Map(
+        data().rows.map((row) => {
+          const values = measured(row);
+          const height = trackHeight(row);
+          const five = values.length ? fiveNumbers(values) : null;
+          const total = Math.max(1, values.length);
+          let start = 0;
+          const segments = counts(row)
+            .filter((c) => c.count > 0)
+            .map((c) => {
+              const from = start;
+              start += c.count / total;
+              return { ...c, from, share: c.count / total, heat: LIGHTEST + ((DARKEST - LIGHTEST) * levels().indexOf(c.level)) / Math.max(1, levels().length - 1) };
+            });
+          const mid = mode() === "box" ? height / 2 : height * 0.62;
+          const half = mode() === "box" ? 8 : 4;
+          const cloud =
+            mode() === "raincloud" && values.length
+              ? `M${x(axis().min)},1${density(values, axis().min, axis().max)
+                  .map((p) => `L${x(p.at).toFixed(4)},${(1 - p.height * 0.95).toFixed(4)}`)
+                  .join("")}L${x(axis().max)},1Z`
+              : "";
+          return [row, { values, height, five, segments, mid, half, cloud, dots: mode() === "points" ? stacks(row) : [] }] as const;
+        }),
+      ),
+  );
+  const Track = (row: DistRow) => {
+    const d = () => drawings().get(row)!;
+    return (
+      <svg class={{ "dt-dist-track": true, "dt-muted": anyOn() && !on(row) }} style={{ "block-size": `${d().height}px` }} overflow="visible" aria-hidden="true">
+        <For each={axis().ticks}>{(tick) => <line class="dt-grid" x1={pct(x(tick))} x2={pct(x(tick))} y1="0" y2="100%" />}</For>
+        <For each={d().segments}>
+          {(c) => (
+            <>
+              <rect class="dt-count-segment" x={pct(c.from)} width={pct(c.share)} y="2" height={d().height - 4} style={{ fill: `color-mix(in srgb, var(--dt-heat) ${c.heat}%, var(--sc-bg))` }} />
+              <Show when={c.share >= 0.08}>
+                <text class="dt-count-text" x={pct(c.from + c.share / 2)} y={d().height / 2 + 4} text-anchor="middle">
+                  {formatNumber(c.level, decimals())}: {c.count}
+                </text>
+              </Show>
+            </>
+          )}
+        </For>
+        <Show when={mode() === "points" && d().five}>
+          {(f) => <line class="dt-median dt-median-behind" x1={pct(x(f().median))} x2={pct(x(f().median))} y1="0" y2="100%" />}
+        </Show>
+        <For each={d().dots}>
+          {(dot) => (
+            <svg x={pct(x(dot.value))} y={d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
+              <circle class="dt-dist-dot" r={DOT} />
+            </svg>
+          )}
+        </For>
+        <Show when={d().cloud}>
+          <svg x="0" y="0" width="100%" height={d().mid - 2} viewBox="0 0 1 1" preserveAspectRatio="none" overflow="visible">
+            <path class="dt-density" vector-effect="non-scaling-stroke" d={d().cloud} />
+          </svg>
+        </Show>
+        <Show when={(mode() === "box" || mode() === "raincloud") && d().five}>
+          {(f) => (
+            <>
+              <line class="dt-whisker" x1={pct(x(f().min))} x2={pct(x(f().q1))} y1={d().mid} y2={d().mid} />
+              <line class="dt-whisker" x1={pct(x(f().q3))} x2={pct(x(f().max))} y1={d().mid} y2={d().mid} />
+              <rect class="dt-box-iqr" x={pct(x(f().q1))} width={pct(x(f().q3) - x(f().q1))} y={d().mid - d().half} height={d().half * 2} />
+              <line class="dt-median" x1={pct(x(f().median))} x2={pct(x(f().median))} y1={d().mid - d().half} y2={d().mid + d().half} />
+            </>
+          )}
+        </Show>
+        <Show when={mode() === "raincloud"}>
+          <For each={d().values}>
+            {(value, i) => (
+              <svg x={pct(x(value))} y={d().mid + d().half + 4 + ((i() * 7) % 11) * 1.1} overflow="visible">
+                <circle class="dt-dist-dot dt-rain" r={1.8} />
+              </svg>
+            )}
+          </For>
+        </Show>
+      </svg>
+    );
+  };
+  const summaryText = (row: DistRow) => {
+    const values = measured(row);
+    if (!values.length) return "—";
+    const five = fiveNumbers(values);
+    return mode() === "counts" ? `n ${values.length}` : `median ${formatNumber(five.median, decimals())}, n ${values.length}`;
+  };
+  return (
+    <Frame
+      view={props.view}
+      ctx={props.ctx}
+      table={table}
+      hint="Click a row, or focus it and press Enter, for its values."
+      top={
+        <Show when={mode() === "counts"}>
+          <p class="dt-order">
+            Each bar splits a row's values by {metric()?.label ?? "score"}, {formatNumber(levels()[0], decimals())} at the left to {formatNumber(levels().at(-1), decimals())} at the right, darker for higher; a segment says its{" "}
+            {metric()?.label ?? "score"} and count.
+          </p>
+        </Show>
+      }
+      picked={picked() !== null}
+      details={
+        <Show when={picked()}>
+          {(row) => (
+            <p>
+              <strong>{row().label}</strong>: {words(row())}.<PickButton target={row().ref} ctx={props.ctx} />
+            </p>
+          )}
+        </Show>
+      }
+    >
+      <div class="dt-rows" data-mode={mode()}>
+        <Show when={mode() !== "counts"}>
+          <div class="dt-distgrid dt-rows-axis" aria-hidden="true">
+            <span />
+            <svg class="dt-track" overflow="visible">
+              <For each={axis().ticks}>
+                {(tick, index) => (
+                  <text x={pct(x(tick))} y="70%" text-anchor={index() === 0 ? "start" : index() === axis().ticks.length - 1 ? "end" : "middle"}>
+                    {formatNumber(tick)}
+                  </text>
+                )}
+              </For>
+            </svg>
+            <span />
+          </div>
+        </Show>
+        <For each={facets()}>
+          {(facet) => (
+            <>
+              <Show when={facet.name}>{(name) => <p class="dt-facet-title">{data().facet_label ? `${data().facet_label}: ${name()}` : name()}</p>}</Show>
+              <ul class="dt-rows-list" aria-label={facet.name}>
+                <For each={facet.rows}>
+                  {(row) => (
+                    <li>
+                      <button type="button" class="dt-distgrid dt-row" aria-pressed={on(row) ? "true" : "false"} aria-label={`${row.label}: ${words(row)}`} onClick={() => toggle(row)}>
+                        <span class="dt-label">{row.label}</span>
+                        {Track(row)}
+                        <span class="dt-value">
+                          {summaryText(row)} <ToneWord tone={row.tone} words={row.words} />
+                        </span>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </>
+          )}
+        </For>
+        <Show when={mode() === "points" || mode() === "box" || mode() === "raincloud"}>
+          <p class="dt-axis-note">
+            {mode() === "points"
+              ? "One dot per value, equal values stacked; the line is the median."
+              : `The box is the middle half, the line in it the median, the whiskers reach the lowest and highest values${mode() === "raincloud" ? "; above, the values' density; below, every value" : ""}.`}
+          </p>
+        </Show>
+      </div>
+    </Frame>
+  );
+}

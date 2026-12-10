@@ -1,7 +1,22 @@
-import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { betterWords, toneWord } from "./common";
-import type { Tone, View } from "./spec";
+import { metricDefs, metricLine, orderWords, toneWord } from "./common";
+import type { Metric, MetricDef, Order, Tone, View } from "./spec";
+
+/**
+ * The reader's choices, kept by ViewFigure (or by the app, through its props) and shared by every
+ * view it draws, an experiment's children included: the picked metric, the order, and the ids
+ * highlighted.
+ */
+export interface Choice {
+  /** The picked metric's id; undefined until the reader or the app picks one, so each view shows its default. */
+  metric: () => string | undefined;
+  setMetric: (id: string) => void;
+  order: () => Order;
+  setOrder: (order: Order) => void;
+  highlight: () => string[];
+  setHighlight: (ids: string[]) => void;
+}
 
 /** What a view's parts need from the page around it. */
 export interface ViewContext {
@@ -14,6 +29,9 @@ export interface ViewContext {
   /** How many rows tables and heatmaps show before "Show all". */
   rowLimit: number;
   mode: "compact" | "full";
+  choice: Choice;
+  /** Inside an experiment that lists metrics: its definitions. Its children follow its picker and draw none of their own. */
+  parentMetrics?: MetricDef[];
 }
 
 /** One table cell: its text and, optionally, a tone word beside it. */
@@ -132,6 +150,79 @@ export function PickButton(props: { target?: string; ctx: ViewContext }) {
   );
 }
 
+/**
+ * The metric picker (a native select, when there are two or more metrics) and the order button,
+ * whose text is the current order. A polite live region says what the list is sorted by after a
+ * change; the focus stays on the control.
+ */
+export function Pickers(props: { metrics: MetricDef[]; active?: MetricDef; sortable: boolean; ctx: ViewContext; label: string }) {
+  const id = createUniqueId();
+  const [said, setSaid] = createSignal("");
+  let select: HTMLSelectElement | undefined;
+  // Keep the select on the picked metric when the app changes it.
+  createEffect(
+    () => props.active?.id,
+    (active) => {
+      if (select && active) select.value = active;
+    },
+  );
+  // From the new choice, not the props: the change reaches them only after this handler returns.
+  const say = (metricId: string | undefined, order: Order) => {
+    const active = props.metrics.find((m) => m.id === metricId) ?? props.active;
+    if (active) setSaid(props.sortable ? `Sorted by ${active.label}, ${orderWords(order, active).toLowerCase()}.` : `Showing ${active.label}.`);
+  };
+  return (
+    <Show when={props.metrics.length > 1 || props.sortable}>
+      <div class="dt-pickers" role="group" aria-label={`${props.label}: metric and order`}>
+        <Show when={props.metrics.length > 1}>
+          <label class="dt-picker-label" for={`${id}-metric`}>
+            Metric
+          </label>
+          <select
+            ref={(element: HTMLSelectElement) => (select = element)}
+            id={`${id}-metric`}
+            class="dt-select"
+            onChange={(event) => {
+              const id = event.currentTarget.value;
+              props.ctx.choice.setMetric(id);
+              say(id, props.ctx.choice.order());
+            }}
+          >
+            <For each={props.metrics}>
+              {(metric) => (
+                <option value={metric.id} selected={metric.id === props.active?.id}>
+                  {metric.label}
+                </option>
+              )}
+            </For>
+          </select>
+        </Show>
+        <Show when={props.sortable}>
+          <span class="dt-picker-label" id={`${id}-order`}>
+            Order
+          </span>
+          <button
+            type="button"
+            class="sc-button"
+            id={`${id}-order-button`}
+            aria-labelledby={`${id}-order ${id}-order-button`}
+            onClick={() => {
+              const next = props.ctx.choice.order() === "best_first" ? "worst_first" : "best_first";
+              props.ctx.choice.setOrder(next);
+              say(props.active?.id, next);
+            }}
+          >
+            {orderWords(props.ctx.choice.order(), props.active)}
+          </button>
+        </Show>
+        <span class="dt-said" aria-live="polite">
+          {said()}
+        </span>
+      </div>
+    </Show>
+  );
+}
+
 export interface FrameProps {
   view: View;
   ctx: ViewContext;
@@ -147,6 +238,14 @@ export interface FrameProps {
   top?: JSX.Element;
   /** The chart. */
   children: JSX.Element;
+  /** The metric the chart shows now, for the caption; by default the view's metric. */
+  metric?: Metric;
+  /** The summary to show instead of the view's, such as the picked metric's own. */
+  summary?: string;
+  /** A line under the summary, such as "The summary describes rung pairs in order." */
+  summaryNote?: string;
+  /** Controls above the chart: the metric picker and the order button. */
+  controls?: JSX.Element;
 }
 
 /**
@@ -195,11 +294,7 @@ export function Frame(props: FrameProps) {
     handle.addEventListener("pointerup", stop);
     handle.addEventListener("pointercancel", stop);
   };
-  const metricWords = () => {
-    const metric = props.view.metric;
-    if (!metric) return "";
-    return [metric.label + (metric.unit ? ` (${metric.unit})` : ""), betterWords(metric)].filter(Boolean).join(", ");
-  };
+  const metricWords = () => metricLine(props.metric ?? props.view.metric);
   return (
     <figure class="dt-view" data-kind={props.view.kind} data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
       <figcaption class="dt-caption">
@@ -207,10 +302,12 @@ export function Frame(props: FrameProps) {
           {props.view.title}
         </span>
         <span class="dt-summary" id={`${id}-summary`}>
-          {props.view.summary}
+          {props.summary ?? props.view.summary}
         </span>
+        <Show when={props.summaryNote}>{(note) => <span class="dt-metric">{note()}</span>}</Show>
         <Show when={metricWords()}>{(words) => <span class="dt-metric">{words()}</span>}</Show>
       </figcaption>
+      {props.controls}
       {props.top}
       <div
         ref={(element: HTMLDivElement) => (box = element)}
@@ -260,4 +357,29 @@ export function Frame(props: FrameProps) {
       <Show when={props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
     </figure>
   );
+}
+
+/**
+ * The metric a view shows: the picked one when the view carries it, else its metric_default, else
+ * its first; and the caption lines that go with it. Views without `metrics` get no active metric.
+ */
+export function useMetric(view: () => View, ctx: () => ViewContext) {
+  const defs = createMemo(() => metricDefs(view(), ctx().parentMetrics));
+  const fallback = () => defs().find((m) => m.id === view().metric_default) ?? defs()[0];
+  const active = createMemo(() => defs().find((m) => m.id === ctx().choice.metric()) ?? fallback());
+  /** The picked metric's own summary, if it has one; it describes a ranking, so other kinds keep theirs. */
+  const ranked = () => view().kind === "ranking" || view().kind === "intervals";
+  const summary = () => (ranked() ? active()?.summary : undefined);
+  /** Under the summary: which metric it describes, and, in an experiment, that this view lacks the picked metric. */
+  const summaryNote = () => {
+    const [now, first] = [active(), fallback()];
+    if (!now || !first) return undefined;
+    const notes: string[] = [];
+    const picked = ctx().choice.metric();
+    const wanted = picked && !defs().some((m) => m.id === picked) ? ctx().parentMetrics?.find((m) => m.id === picked) : undefined;
+    if (wanted) notes.push(`This view has no ${wanted.label}; it shows ${now.label}.`);
+    if (now.id !== first.id && !summary()) notes.push(`The summary describes ${first.label}.`);
+    return notes.join(" ") || undefined;
+  };
+  return { defs, active, summary, summaryNote };
 }

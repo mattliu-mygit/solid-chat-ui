@@ -51,6 +51,15 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
   over 1 MB are refused. Every view has a title and a one-sentence summary above the chart, "Show as
   table", details on click or Enter (never hover), and SVG drawn by hand, ported from Golem's
   charts. Ditto's `Markdown` gains a `fences` prop so an app can draw a fence language its own way.
+- 2026-12-10: build the six additions [viz-research.md](viz-research.md) ranks highest, as
+  `solid-ditto` 0.3.0: several `metrics` per view with a metric picker and a best first / worst
+  first button (ranking, intervals, ladder, and one picker for a whole experiment); a `dist` kind;
+  scatter's Pareto frontier, log axes, and lines through a group's points; a `bump` kind; heatmap
+  `mode: "matrix"`; and `facet` on rows and points with one highlight across facets and across an
+  experiment's views. The view format moves to `ditto_view: 2`, and `validateView` still reads 1 as
+  2. The library stays free of statistics: the app passes each value's range, count, rank range, and
+  tone per metric, and the library only sorts, ranks, finds the frontier among the points it is
+  given, and works out the quartiles and densities a box or raincloud draws.
 
 ## Follow the frontier agents
 

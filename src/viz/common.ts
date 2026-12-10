@@ -1,6 +1,6 @@
 // What the view components share: scales, ticks, number words, tones, marker shapes, and the
 // series palette. Ported from Golem's hill-climb charts (page/src/hillclimb/charts/common.ts).
-import type { Metric, Tone } from "./spec";
+import type { Metric, MetricDef, Order, Tone, View } from "./spec";
 
 /** Maps [d0, d1] onto [r0, r1]. */
 export const scale = (d0: number, d1: number, r0: number, r1: number) => (value: number) => r0 + ((value - d0) / (d1 - d0 || 1)) * (r1 - r0);
@@ -28,10 +28,46 @@ export function axisFor(values: readonly number[], fixed: { min?: number; max?: 
   return { min, max, ticks };
 }
 
-/** A number as text: `decimals` digits, or up to 2 without trailing zeros; "—" for none. */
+/** An axis that may be logarithmic: its ends, its ticks, and whether it is log. */
+export interface ScaleAxis {
+  min: number;
+  max: number;
+  ticks: number[];
+  log: boolean;
+}
+
+/**
+ * A linear axis as axisFor, or a log axis for `scale: "log"`: ends at whole powers of ten (or the
+ * fixed min and max), ticks at each power and, over fewer than three powers, at 2 and 5 times each.
+ */
+export function scaleAxis(values: readonly number[], fixed: { min?: number; max?: number; scale?: "linear" | "log" } = {}, count = 5): ScaleAxis {
+  if (fixed.scale !== "log") return { ...axisFor(values, fixed, count), log: false };
+  const positive = values.filter((v) => Number.isFinite(v) && v > 0);
+  let min = fixed.min ?? 10 ** Math.floor(Math.log10(Math.min(...positive)));
+  let max = fixed.max ?? 10 ** Math.ceil(Math.log10(Math.max(...positive)));
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0) [min, max] = [1, 10];
+  if (min >= max) max = min * 10;
+  const decades = Math.log10(max / min);
+  const steps = decades < 3 ? [1, 2, 5] : [1];
+  const ticks: number[] = [];
+  for (let power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power++)
+    for (const step of steps) {
+      const tick = Number((step * 10 ** power).toPrecision(6));
+      if (tick >= min * (1 - 1e-9) && tick <= max * (1 + 1e-9)) ticks.push(tick);
+    }
+  return { min, max, ticks, log: true };
+}
+
+/** Maps a value on the axis onto [r0, r1]. */
+export const place = (axis: ScaleAxis, r0: number, r1: number) =>
+  axis.log ? (value: number) => scale(Math.log10(axis.min), Math.log10(axis.max), r0, r1)(Math.log10(Math.max(value, axis.min / 1e6))) : scale(axis.min, axis.max, r0, r1);
+
+/** A number as text: `decimals` digits, or up to 2 without trailing zeros (2 significant digits under 0.1); "—" for none. */
 export function formatNumber(value: number | null | undefined, decimals?: number): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   if (decimals !== undefined) return value.toFixed(decimals);
+  // Two significant digits under 0.1, so a cost of 0.011 doesn't read as 0.01.
+  if (value !== 0 && Math.abs(value) < 0.1) return String(Number(value.toPrecision(2)));
   return String(Number(value.toFixed(Math.abs(value) >= 100 ? 0 : 2)));
 }
 
@@ -41,8 +77,47 @@ export const withUnit = (value: number | null | undefined, metric?: Metric) => {
   return metric?.unit && text !== "—" ? `${text} ${metric.unit}` : text;
 };
 
-/** "higher is better", or "" when the metric doesn't say. */
-export const betterWords = (metric?: Metric) => (metric?.better ? `${metric.better} is better` : "");
+/** "higher is better", "closest to 0 is better", or "" when the metric doesn't say. */
+export const betterWords = (metric?: Metric) => (metric?.better === "target" ? `closest to ${formatNumber(metric.target)} is better` : metric?.better ? `${metric.better} is better` : "");
+
+/** A metric's name with its unit, its good direction, its scale, and what its ranges are, for the caption. */
+export function metricLine(metric?: Metric): string {
+  if (!metric) return "";
+  const interval = metric.interval ? `ranges: ${formatNumber(metric.interval.level * 100)}% from ${metric.interval.method}` : "";
+  return [metric.label + (metric.unit ? ` (${metric.unit})` : ""), betterWords(metric), metric.scale === "log" ? "log scale" : "", interval].filter(Boolean).join(", ");
+}
+
+export { cellParts } from "./spec";
+
+/** The metrics a view carries: its own definitions, or the experiment's that its ids name. */
+export function metricDefs(view: View, parent?: readonly MetricDef[]): MetricDef[] {
+  if (!view.metrics?.length) return [];
+  if (typeof view.metrics[0] === "string") return (view.metrics as string[]).flatMap((id) => parent?.filter((m) => m.id === id) ?? []);
+  return view.metrics as MetricDef[];
+}
+
+/** How good a value is, smaller first: by the metric's direction, or highest first when it has none. */
+export const goodness = (value: number, metric?: Metric) =>
+  metric?.better === "lower" ? value : metric?.better === "target" ? Math.abs(value - (metric.target ?? 0)) : -value;
+
+/**
+ * Items sorted by a value, best first (or highest first when the metric has no direction), reversed
+ * for worst first; items without a value go last either way. Each gets its competition rank counted
+ * from the best (1, 2, 2, 4), or null without a value.
+ */
+export function sortByMetric<T>(items: readonly T[], valueOf: (item: T) => number | null | undefined, metric: Metric | undefined, order: Order): { item: T; rank: number | null }[] {
+  const measured = items.filter((item) => typeof valueOf(item) === "number").sort((a, b) => goodness(valueOf(a)!, metric) - goodness(valueOf(b)!, metric));
+  const keys = measured.map((item) => goodness(valueOf(item)!, metric));
+  const ranked = measured.map((item, i) => ({ item, rank: keys.indexOf(keys[i]) + 1 as number | null }));
+  if (order === "worst_first") ranked.reverse();
+  return [...ranked, ...items.filter((item) => typeof valueOf(item) !== "number").map((item) => ({ item, rank: null }))];
+}
+
+/** The order button's text: "Best first" or "Worst first", or "Highest first" and "Lowest first" for a metric with no direction. */
+export const orderWords = (order: Order, metric?: Metric) => (metric?.better ? (order === "best_first" ? "Best first" : "Worst first") : order === "best_first" ? "Highest first" : "Lowest first");
+
+/** A rank as text: "3", or the app's rank range "1–4". */
+export const rankText = (rank: number | null, range?: [number, number]) => (range ? (range[0] === range[1] ? String(range[0]) : `${range[0]}–${range[1]}`) : rank === null ? "—" : String(rank));
 
 const TONE_WORDS: Record<Tone, string> = { good: "better", bad: "worse", warn: "check", neutral: "" };
 

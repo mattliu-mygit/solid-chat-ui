@@ -2,14 +2,16 @@ import * as dialog from "@zag-js/dialog";
 import { createMemo, createSignal, createUniqueId, For, Match, omit, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { spread, useMachine } from "../zag";
-import { formatNumber } from "./common";
-import { DataTable, Frame, type TableModel, type ViewContext } from "./Frame";
+import { Bump } from "./Bump";
+import { formatNumber, metricDefs } from "./common";
+import { Dist } from "./Dist";
+import { DataTable, Frame, Pickers, type Choice, type TableModel, type ViewContext } from "./Frame";
 import { Heatmap } from "./Heatmap";
 import { Ladder } from "./Ladder";
 import { Rows } from "./Rows";
 import { Scatter } from "./Scatter";
 import { Series } from "./Series";
-import { validateView, type ExperimentView, type TableView, type View } from "./spec";
+import { validateView, type ExperimentView, type Order, type TableView, type View } from "./spec";
 
 export interface ViewFigureProps {
   /** A view validateView accepted. */
@@ -24,6 +26,17 @@ export interface ViewFigureProps {
   pickLabel?: string;
   /** How many rows tables and heatmaps show before "Show all". Default 12. */
   rowLimit?: number;
+  /** The picked metric's id, for a view (or experiment) with `metrics`. Without it, the figure keeps the reader's pick while it is on screen. */
+  metric?: string;
+  /** Called with the metric the reader picks. */
+  onMetricChange?: (id: string) => void;
+  /** best_first (default) or worst_first, for the lists that sort. */
+  order?: Order;
+  onOrderChange?: (order: Order) => void;
+  /** The ids drawn highlighted, in every view the figure draws (an experiment's children included). Default: the view's `highlight`. */
+  highlight?: string[];
+  /** Called with the ids the reader highlights: one id, or none when the reader picks it off again. */
+  onHighlightChange?: (ids: string[]) => void;
 }
 
 /** table: the rows as the view gives them, numbers with their column's decimals. */
@@ -58,6 +71,8 @@ function Chart(props: { view: View; ctx: ViewContext }) {
       <Match when={props.view.kind === "series" && props.view}>{(view) => <Series view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "scatter" && props.view}>{(view) => <Scatter view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "table" && props.view}>{(view) => <Table view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "dist" && props.view}>{(view) => <Dist view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "bump" && props.view}>{(view) => <Bump view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "experiment" && props.view}>{(view) => <Experiment view={view()} ctx={props.ctx} />}</Match>
     </Switch>
   );
@@ -66,12 +81,19 @@ function Chart(props: { view: View; ctx: ViewContext }) {
 /**
  * experiment: the question, what is compared, and the verdict, then the leaderboard. Compact, it
  * lists its other views by title and summary, with "Open larger" for all of them; full, it draws
- * them.
+ * them. With `metrics`, one picker and one order button above the leaderboard drive every child
+ * that carries the picked metric; the children share one highlight.
  */
 function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
   const id = createUniqueId();
-  // Its parts draw inside it, so they don't each offer "Open larger".
-  const inner = () => ({ ...props.ctx, openLarger: undefined });
+  const defs = createMemo(() => metricDefs(props.view));
+  const active = createMemo(() => defs().find((m) => m.id === props.ctx.choice.metric()) ?? defs().find((m) => m.id === props.view.metric_default) ?? defs()[0]);
+  // Its parts draw inside it, so they don't each offer "Open larger"; with metrics, they follow its picker.
+  const inner = (): ViewContext => ({
+    ...props.ctx,
+    openLarger: undefined,
+    ...(defs().length && { parentMetrics: defs(), choice: { ...props.ctx.choice, metric: () => active()?.id } }),
+  });
   const views = () => props.view.data.views ?? [];
   return (
     <article class="dt-view dt-experiment" data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
@@ -91,6 +113,9 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
         <dt>Verdict</dt>
         <dd>{props.view.data.verdict}</dd>
       </dl>
+      <Show when={defs().length}>
+        <Pickers metrics={defs()} active={active()} sortable ctx={props.ctx} label={props.view.title} />
+      </Show>
       <Show when={props.view.data.leaderboard}>{(leaderboard) => <Rows view={leaderboard()} ctx={inner()} />}</Show>
       <Show when={views().length}>
         <Show
@@ -169,7 +194,29 @@ function LargerDialog(props: { open: boolean; title: string; onClose: () => void
 export function ViewFigure(props: ViewFigureProps) {
   const [large, setLarge] = createSignal(false);
   const mode = () => props.mode ?? "compact";
+  // Each choice is the app's when it passes the prop, else the figure's own while it is on screen.
+  const [metric, setMetric] = createSignal<string | undefined>(undefined);
+  const [order, setOrder] = createSignal<Order>("best_first");
+  const [highlight, setHighlight] = createSignal<string[] | undefined>(undefined);
+  const choice: Choice = {
+    metric: () => props.metric ?? metric(),
+    setMetric: (id) => {
+      setMetric(id);
+      props.onMetricChange?.(id);
+    },
+    order: () => props.order ?? order(),
+    setOrder: (next) => {
+      setOrder(next);
+      props.onOrderChange?.(next);
+    },
+    highlight: () => props.highlight ?? highlight() ?? props.view.highlight ?? [],
+    setHighlight: (ids) => {
+      setHighlight(ids);
+      props.onHighlightChange?.(ids);
+    },
+  };
   const ctx = createMemo<ViewContext>(() => ({
+    choice,
     mode: mode(),
     rowLimit: props.rowLimit ?? 12,
     pickLabel: props.pickLabel ?? "Open",
@@ -181,7 +228,19 @@ export function ViewFigure(props: ViewFigureProps) {
       <Chart view={props.view} ctx={ctx()} />
       <Show when={mode() === "compact" && !props.onOpenLarger}>
         <LargerDialog open={large()} title={props.view.title} onClose={() => setLarge(false)}>
-          <ViewFigure view={props.view} mode="full" onPick={props.onPick} pickLabel={props.pickLabel} rowLimit={props.rowLimit} />
+          <ViewFigure
+            view={props.view}
+            mode="full"
+            onPick={props.onPick}
+            pickLabel={props.pickLabel}
+            rowLimit={props.rowLimit}
+            metric={choice.metric()}
+            onMetricChange={choice.setMetric}
+            order={choice.order()}
+            onOrderChange={choice.setOrder}
+            highlight={choice.highlight()}
+            onHighlightChange={choice.setHighlight}
+          />
         </LargerDialog>
       </Show>
     </div>

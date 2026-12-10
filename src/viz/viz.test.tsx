@@ -1,7 +1,8 @@
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
-import { experiment, heatmap, intervals, ladder, ranking, REPLY, scatter, series, table } from "../../gallery/viz-fixtures";
+import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "../../gallery/viz-fixtures";
+import { distMode } from "./Dist";
 import { Markdown } from "../Markdown";
 import { axeViolations, render } from "../test/render";
 import { ViewBlock, ViewFigure } from "./ViewFigure";
@@ -14,7 +15,7 @@ const click = (element: Element) => {
 };
 
 describe("ViewFigure", () => {
-  it.each([ranking, intervals, ladder, heatmap, series, scatter, table] as View[])("draws $kind with its title, summary, and labeled marks", async (view) => {
+  it.each([ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump] as View[])("draws $kind with its title, summary, and labeled marks", async (view) => {
     render(() => <ViewFigure view={view} />);
     const box = figure(view.title);
     expect(box).toHaveAccessibleDescription(view.summary);
@@ -137,6 +138,120 @@ describe("ViewFigure", () => {
     expect(within(full).getByRole("figure", { name: heatmap.title })).toBeInTheDocument();
     expect(within(full).queryByRole("button", { name: "Open larger" })).toBeNull();
     expect(await axeViolations()).toEqual([]);
+  });
+});
+
+describe("ViewFigure with metrics, facets, and the new kinds", () => {
+  const rowNames = (box: HTMLElement) => within(box).getAllByRole("button", { name: /^Rank / }).map((row) => row.getAttribute("aria-label")!.split(":")[0]);
+  const pickMetric = (box: HTMLElement, id: string) => {
+    const select = within(box).getByRole("combobox", { name: "Metric" }) as HTMLSelectElement;
+    select.value = id;
+    fireEvent.change(select);
+    flush();
+  };
+
+  it("re-ranks by the picked metric, with the app's rank ranges, the metric's own summary, and the table in step", () => {
+    render(() => <ViewFigure view={judges} />);
+    const box = figure(judges.title);
+    expect(rowNames(box)[0]).toMatch(/^Rank 1–\d+\. swe-2-medium$/);
+    expect(within(box).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/0\.91 Rung pairs ordered right \(41\/45\), range 0\.89 to 0\.93, 3 wrong$/);
+    pickMetric(box, "separation");
+    expect(rowNames(box)[0]).toMatch(/^Rank 1–\d+\. claude-opus-4-8-medium$/);
+    expect(rowNames(box).at(-1)).toMatch(/qwen-4-coder$/);
+    expect(box).toHaveTextContent(judges.metrics![1] && (judges.metrics![1] as { summary: string }).summary);
+    expect(box).toHaveTextContent("How clearly it separates rungs (points), higher is better, ranges: 95% from resampling the 5 items");
+    expect(within(box).getByText("Sorted by How clearly it separates rungs, best first.")).toBeInTheDocument();
+    click(within(box).getByRole("button", { name: "Show as table" }));
+    const form = within(box).getByRole("table");
+    expect(within(form).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Name", "Rank", "How clearly it separates rungs (points)", "Low", "High", "n", "Rung pairs ordered right"]);
+    expect(within(form).getAllByRole("rowheader")[0]).toHaveTextContent("claude-opus-4-8-medium");
+  });
+
+  it("turns the list worst first with the order button, keeping rank 1 the best", () => {
+    render(() => <ViewFigure view={judges} />);
+    const box = figure(judges.title);
+    const order = within(box).getByRole("button", { name: "Order Best first" });
+    click(order);
+    expect(order).toHaveTextContent("Worst first");
+    expect(rowNames(box)[0]).toMatch(/claude-opus-4-8-medium$/);
+    expect(rowNames(box).at(-1)).toMatch(/^Rank 1–\d+\. swe-2-medium$/);
+  });
+
+  it("takes the metric, the order, and the highlight from the app, and reports the reader's changes", () => {
+    const onMetricChange = vi.fn();
+    const onHighlightChange = vi.fn();
+    render(() => <ViewFigure view={judges} metric="separation" order="worst_first" highlight={["j_swe2"]} onMetricChange={onMetricChange} onHighlightChange={onHighlightChange} />);
+    const box = figure(judges.title);
+    expect(rowNames(box)[0]).toMatch(/qwen-4-coder$/);
+    expect(within(box).getByRole("button", { name: /^Rank .*swe-2-medium/ })).toHaveAttribute("aria-pressed", "true");
+    pickMetric(box, "pairs");
+    expect(onMetricChange).toHaveBeenCalledWith("pairs");
+    click(within(box).getByRole("button", { name: /^Rank .*gpt-5\.6-sol:/ }));
+    expect(onHighlightChange).toHaveBeenCalledWith(["j_gpt56"]);
+  });
+
+  it("highlights the same id in every facet", () => {
+    render(() => <ViewFigure view={strips} />);
+    const box = figure(strips.title);
+    expect(within(box).getByText("judge: swe-2-medium")).toBeInTheDocument();
+    const partials = within(box).getAllByRole("button", { name: /^partial: / });
+    expect(partials).toHaveLength(4);
+    click(partials[0]);
+    expect(partials.map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "true", "true", "true"]);
+    expect(partials[3]).toHaveAccessibleName("partial: 5 values; 3, 2, 3, 3, 2; median 3; judge swe-2-medium");
+  });
+
+  it("drives an experiment's children with one picker and one highlight", () => {
+    render(() => <ViewFigure view={experiment} mode="full" />);
+    const full = screen.getByRole("article", { name: experiment.title });
+    expect(within(full).getAllByRole("combobox", { name: "Metric" })).toHaveLength(1);
+    click(within(within(full).getByRole("figure", { name: "Leaderboard" })).getByRole("button", { name: /^Rank .*swe-2-medium/ }));
+    const ladderBox = within(full).getByRole("figure", { name: ladder.title });
+    expect(within(ladderBox).getByRole("button", { name: /^1\. swe-2-medium/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(within(full).getByRole("figure", { name: bump.title })).getByRole("button", { name: /^1\. swe-2-medium/ })).toHaveAttribute("aria-pressed", "true");
+    pickMetric(full, "separation");
+    const legend = within(within(ladderBox).getByRole("list", { name: "Members" })).getAllByRole("button");
+    expect(legend[0]).toHaveAccessibleName(/^20\. claude-opus-4-8-medium: rank 1–\d+ by How clearly it separates rungs/);
+  });
+
+  it("draws an agreement matrix's lower triangle, moves within it, and writes a cell's extra values", () => {
+    render(() => <ViewFigure view={agreement} />);
+    const box = figure(agreement.title);
+    expect(within(box).getAllByRole("button", { name: / × / })).toHaveLength(15);
+    const stop = box.querySelector<HTMLElement>(".dt-heat [tabindex='0']")!;
+    stop.focus();
+    fireEvent.keyDown(stop, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    flush();
+    expect(document.activeElement).toHaveAccessibleName("claude-sonnet-5-5-medium × claude-opus-4-8-medium: 0.82 weighted kappa");
+    click(document.activeElement!);
+    expect(box.querySelector(".dt-details")).toHaveTextContent("claude-sonnet-5-5-medium × claude-opus-4-8-medium: 0.82 weighted kappa; exact agreement 0.85, within one point 0.97, n 25.");
+  });
+
+  it("marks the frontier on a log axis and joins each group's points", () => {
+    render(() => <ViewFigure view={frontier} />);
+    const box = figure(frontier.title);
+    const onFrontier = within(box).getAllByRole("button", { name: /on the frontier/ });
+    expect(onFrontier.map((mark) => mark.getAttribute("aria-label")!.split(": ")[1])).toEqual(["swe-2 low", "swe-2 medium", "gpt-5.6-mini", "gemini-4-flash"]);
+    expect(within(box).getByRole("button", { name: /^cost per item 0\.052.*beaten on both axes.*opus-4-8 high$/ })).toBeInTheDocument();
+    expect(box).toHaveTextContent("cost per item (USD), log scale");
+    expect(box).toHaveTextContent("Better is toward the top left");
+    expect(box.querySelectorAll(".dt-connect")).toHaveLength(5);
+  });
+
+  it("chooses a dist mode by the data unless told", () => {
+    expect(distMode(counts.data)).toBe("counts");
+    expect(distMode(latency.data)).toBe("raincloud");
+    expect(distMode({ rows: [{ id: "a", label: "A", values: [0.5, 1.5, 2.5] }] })).toBe("points");
+    expect(distMode({ rows: [{ id: "a", label: "A", values: Array.from({ length: 300 }, (_, i) => i / 7) }] })).toBe("box");
+    expect(distMode({ ...counts.data, mode: "points" })).toBe("points");
+  });
+
+  it("ranks bump rows per column and says how many lines each crosses", () => {
+    render(() => <ViewFigure view={bump} />);
+    const box = figure(bump.title);
+    expect(within(box).getByRole("button", { name: /^1\. swe-2-medium/ })).toHaveAccessibleName(/^1\. swe-2-medium: Rung pairs ordered right rank 1 \(0\.91\), How clearly it separates rungs rank 16 \(0\.4\); crosses \d+ lines$/);
   });
 });
 

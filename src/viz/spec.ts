@@ -5,28 +5,77 @@
 /** A word's color: good is green, bad red, warn orange, neutral gray. The word is always written. */
 export type Tone = "good" | "bad" | "warn" | "neutral";
 
+/** Which way is better: higher, lower, or closest to the metric's `target`. */
+export type Better = "higher" | "lower" | "target";
+
 /** What the numbers are. */
 export interface Metric {
   label: string;
   unit?: string;
-  /** Which way is better; ranking sorts best first by it. */
-  better?: "higher" | "lower";
+  /** Which way is better; ranking sorts best first by it. "target" needs `target` and sorts by the distance from it. */
+  better?: Better;
+  /** The best value, for better "target", such as 0 for a bias. */
+  target?: number;
   /** The axis's ends, when the scale has natural ones, such as 1 to 5. */
   min?: number;
   max?: number;
   /** Digits after the point; by default up to 2, without trailing zeros. */
   decimals?: number;
+  /** "log" draws the axis on a log scale; every value must then be above 0. */
+  scale?: "linear" | "log";
+  /** What the ranges (lo, hi) are, written under the chart: "95% range from resampling the 5 items". */
+  interval?: { level: number; method: string };
 }
 
+/** One of several metrics a view carries; the reader picks which one the chart shows. */
+export interface MetricDef extends Metric {
+  id: string;
+  /** Replaces the view's summary while this metric is picked. */
+  summary?: string;
+}
+
+/**
+ * A row's value for one metric. The app computes everything: the range, the count, the rank range
+ * (such as [1, 4] when the intervals can't separate four rows), and the tone.
+ */
+export interface MetricValue {
+  /** null is "not measured": it shows "—" and sorts last. */
+  value: number | null;
+  lo?: number;
+  hi?: number;
+  n?: number;
+  /** A count beside the value, such as "41/45". */
+  count?: string;
+  /** The best and worst rank the row could have, shown as "1–4" instead of a single rank. */
+  rank_range?: [number, number];
+  tone?: Tone;
+  words?: string;
+}
+
+/** A number, null (not measured), or a value with its range, count, rank range, and tone. */
+export type MetricCell = number | null | MetricValue;
+
+/** Which end of a sorted list shows first. Rank 1 is always the best. */
+export type Order = "best_first" | "worst_first";
+
 interface Envelope<K extends string, D> {
-  /** The format version, 1. Required at the top level; child views of an experiment may leave it out. */
-  ditto_view?: 1;
+  /** The format version, 2 (1 is still read). Required at the top level; child views of an experiment may leave it out. */
+  ditto_view?: 1 | 2;
   kind: K;
   /** Up to 200 characters. */
   title: string;
   /** The finding in one sentence, up to 1,000 characters, shown above the chart. */
   summary: string;
   metric?: Metric;
+  /**
+   * Several metrics the reader picks between, on ranking, intervals, ladder (it sorts the members),
+   * and experiment. Inside an experiment that lists metrics, a child may give their ids instead.
+   */
+  metrics?: MetricDef[] | string[];
+  /** The metric shown first; by default the first one. */
+  metric_default?: string;
+  /** Ids drawn highlighted at first, the others muted. */
+  highlight?: string[];
   /** Method and caveats, under the chart. */
   note?: string;
   data: D;
@@ -36,23 +85,38 @@ interface Envelope<K extends string, D> {
 export interface ValueRow {
   id: string;
   label: string;
-  value: number;
+  /** The value, with `metric`; a view with `metrics` gives `by_metric` instead. */
+  value?: number;
+  /** The value per metric id, with `metrics`. */
+  by_metric?: Record<string, MetricCell>;
   lo?: number;
   hi?: number;
   /** How many samples the value is from. */
   n?: number;
+  /** A count beside the value, such as "41/45". */
+  count?: string;
+  /** The best and worst rank the row could have, from the app: shown as "1–4". */
+  rank_range?: [number, number];
   tone?: Tone;
   /** Written beside the mark, in the tone's color; replaces the tone's default word. */
   words?: string;
   /** Rows of a group share a color and a marker shape. */
   group?: string;
+  /** Rows with a facet draw in small multiples, one panel per facet, on a shared axis. */
+  facet?: string;
   ref?: string;
   /** Up to 3 secondary values, such as cost, shown in the details and the table. */
   extra?: Record<string, number | string | null>;
 }
 
-export type RankingView = Envelope<"ranking", { rows: ValueRow[] }>;
-export type IntervalsView = Envelope<"intervals", { reference?: { value: number; label: string }; rows: ValueRow[] }>;
+interface RowsData {
+  rows: ValueRow[];
+  /** What the facets are, such as "family". */
+  facet_label?: string;
+}
+
+export type RankingView = Envelope<"ranking", RowsData>;
+export type IntervalsView = Envelope<"intervals", RowsData & { reference?: { value: number; label: string } }>;
 
 export interface LadderMember {
   id: string;
@@ -61,6 +125,8 @@ export interface LadderMember {
   values: Record<string, number | null>;
   /** The member's score on the view's metric, such as its share of rung pairs in order. */
   value?: number;
+  /** The member's score per metric id, with `metrics`; the members sort by the picked one. */
+  by_metric?: Record<string, MetricCell>;
   /** Per-item values per rung, shown in the details. */
   items?: Record<string, Record<string, number | null>>;
   tone?: Tone;
@@ -79,7 +145,18 @@ export type LadderView = Envelope<
   }
 >;
 
-export type HeatCell = number | null | { value: number | null; tone?: Tone; words?: string };
+export type HeatCell =
+  | number
+  | null
+  | {
+      value: number | null;
+      tone?: Tone;
+      words?: string;
+      /** How many samples the cell is from, such as the items two judges both scored. */
+      n?: number;
+      /** Up to 3 more values, written in the cell's details, such as "exact agreement". */
+      extra?: Record<string, number | string | null>;
+    };
 
 export type HeatmapView = Envelope<
   "heatmap",
@@ -87,6 +164,14 @@ export type HeatmapView = Envelope<
     /** What the rows and columns are, such as "Judge" and "Rung". */
     row_label?: string;
     column_label?: string;
+    /**
+     * "matrix": a symmetric matrix, such as agreement between judges: the rows are the columns,
+     * only the lower triangle draws, the diagonal is blank, and the colors run from metric.min to
+     * metric.max (both required). Default "grid".
+     */
+    mode?: "grid" | "matrix";
+    /** The same as mode "matrix". */
+    symmetric?: boolean;
     rows: string[];
     columns: string[];
     /** One array per row, one cell per column; null is "not measured". */
@@ -122,13 +207,24 @@ export interface ScatterPoint {
   group?: string;
   /** How many answers the point stands for; identical points add up. */
   count?: number;
+  /** Ranges around x and y, drawn as whiskers. */
+  x_lo?: number;
+  x_hi?: number;
+  y_lo?: number;
+  y_hi?: number;
+  facet?: string;
   ref?: string;
 }
 
 export interface Axis {
   label: string;
+  unit?: string;
   min?: number;
   max?: number;
+  /** "log" needs every value above 0. */
+  scale?: "linear" | "log";
+  /** Which way is better on this axis; the frontier needs it on both. */
+  better?: "higher" | "lower";
 }
 
 export type ScatterView = Envelope<
@@ -139,6 +235,13 @@ export type ScatterView = Envelope<
     points: ScatterPoint[];
     /** Draws the line where x equals y: on it the two agree. */
     diagonal?: boolean;
+    /** Draws the Pareto frontier, the points no other point beats on both axes, by x.better and y.better. */
+    frontier?: boolean;
+    /** Which points get a name: auto (frontier points with the frontier, else all up to 12 points), all, frontier, none. Highlighted points always do. */
+    labels?: "auto" | "all" | "frontier" | "none";
+    /** "group" joins each group's points with a line, in the order the points are given. */
+    connect?: "group";
+    facet_label?: string;
   }
 >;
 
@@ -152,8 +255,60 @@ export interface TableColumn {
 
 export type TableView = Envelope<"table", { columns: TableColumn[]; rows: TableCell[][] }>;
 
+/** One member's raw values, such as a judge's score per item on one rung. */
+export interface DistRow {
+  id: string;
+  label: string;
+  /** null is "not measured" and is left out. */
+  values: (number | null)[];
+  facet?: string;
+  tone?: Tone;
+  words?: string;
+  ref?: string;
+}
+
+export type DistMode = "auto" | "points" | "counts" | "box" | "raincloud";
+
+export type DistView = Envelope<
+  "dist",
+  {
+    /**
+     * auto (default): counts for discrete scores (with `levels`, or whole numbers with at most 10
+     * distinct values), points under 20 values per row, raincloud up to 200, box above.
+     */
+    mode?: DistMode;
+    /** The discrete scores, in order, such as [1, 2, 3, 4, 5]; every value must be one of them. */
+    levels?: number[];
+    facet_label?: string;
+    rows: DistRow[];
+  }
+>;
+
+export interface BumpRow {
+  id: string;
+  label: string;
+  /** One value per column; null is "not measured". */
+  values: (number | null)[];
+  tone?: Tone;
+  words?: string;
+  ref?: string;
+}
+
+export type BumpView = Envelope<
+  "bump",
+  {
+    /** The ordered columns, such as two metrics or a series of hill climbs; two make a slope chart. */
+    columns: string[];
+    /** rank (default): y is each row's rank in the column; value: y is the value itself. */
+    show?: "rank" | "value";
+    /** Which way is better per column; ranks count from the best. Default higher. */
+    better?: ("higher" | "lower")[];
+    rows: BumpRow[];
+  }
+>;
+
 /** Any view an experiment can hold. */
-export type ChartView = RankingView | IntervalsView | LadderView | HeatmapView | SeriesView | ScatterView | TableView;
+export type ChartView = RankingView | IntervalsView | LadderView | HeatmapView | SeriesView | ScatterView | TableView | DistView | BumpView;
 
 export type ExperimentView = Envelope<
   "experiment",
@@ -172,7 +327,13 @@ export type ExperimentView = Envelope<
 export type View = ChartView | ExperimentView;
 export type ViewKind = View["kind"];
 
-export const VIEW_KINDS: readonly ViewKind[] = ["ranking", "intervals", "ladder", "heatmap", "series", "scatter", "table", "experiment"];
+export const VIEW_KINDS: readonly ViewKind[] = ["ranking", "intervals", "ladder", "heatmap", "series", "scatter", "table", "dist", "bump", "experiment"];
+
+/** The format version this library writes; it also reads 1. */
+export const VIEW_VERSION = 2;
+
+/** The kinds that take `metrics`. */
+export const METRIC_KINDS: readonly ViewKind[] = ["ranking", "intervals", "ladder", "experiment"];
 
 /** A view's JSON may be at most 1 MB. */
 export const MAX_VIEW_BYTES = 1_048_576;
@@ -276,28 +437,64 @@ const obj =
 
 const pointer = (key: string) => key.replace(/~/g, "~0").replace(/\//g, "~1");
 
-const metric = obj({ label: str(), "unit?": str(), "better?": oneOf(["higher", "lower"]), "min?": num, "max?": num, "decimals?": oneOf([0, 1, 2, 3, 4, 5, 6]) });
-
-const valueRow = obj({
-  id: str(),
+const decimals = oneOf([0, 1, 2, 3, 4, 5, 6]);
+const metricFields = {
   label: str(),
-  value: num,
-  "lo?": num,
-  "hi?": num,
-  "n?": num,
-  "tone?": oneOf(TONES),
-  "words?": str(),
-  "group?": str(),
-  "ref?": str(),
-  "extra?": (value, path, problems) => {
-    record(nullable((v, p, ps) => (typeof v === "string" ? undefined : num(v, p, ps))))(value, path, problems);
-    if (isObject(value) && Object.keys(value).length > 3) problems.push({ code: "bad_shape", path, message: "At most 3 extra values." });
-  },
-});
+  "unit?": str(),
+  "better?": oneOf(["higher", "lower", "target"]),
+  "target?": num,
+  "min?": num,
+  "max?": num,
+  "decimals?": decimals,
+  "scale?": oneOf(["linear", "log"]),
+  "interval?": obj({ level: num, method: str() }),
+};
+const metric = obj(metricFields);
+const metricDef = obj({ id: str(), ...metricFields, "summary?": str(MAX_SUMMARY) });
+
+/** A list of metric definitions, or (inside an experiment) of metric ids. */
+const metricList: Check = (value, path, problems) => (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string") ? undefined : arr(metricDef)(value, path, problems));
+
+const rankRange: Check = (value, path, problems) => {
+  if (!Array.isArray(value) || value.length !== 2) return wrong(problems, path, "a rank range [best, worst]", value);
+  value.forEach((v, i) => num(v, `${path}/${i}`, problems));
+};
+
+const extra: Check = (value, path, problems) => {
+  record(nullable((v, p, ps) => (typeof v === "string" ? undefined : num(v, p, ps))))(value, path, problems);
+  if (isObject(value) && Object.keys(value).length > 3) problems.push({ code: "bad_shape", path, message: "At most 3 extra values." });
+};
+
+const metricCell: Check = (value, path, problems) => {
+  if (value === null) return;
+  if (isObject(value))
+    return obj({ value: nullable(num), "lo?": num, "hi?": num, "n?": num, "count?": str(), "rank_range?": rankRange, "tone?": oneOf(TONES), "words?": str() })(value, path, problems);
+  num(value, path, problems);
+};
+
+/** A ranking or intervals row: "value" with one metric, "by_metric" with `metrics`. */
+const valueRow = (multi: boolean) =>
+  obj({
+    id: str(),
+    label: str(),
+    [multi ? "value?" : "value"]: num,
+    [multi ? "by_metric" : "by_metric?"]: record(metricCell),
+    "lo?": num,
+    "hi?": num,
+    "n?": num,
+    "count?": str(),
+    "rank_range?": rankRange,
+    "tone?": oneOf(TONES),
+    "words?": str(),
+    "group?": str(),
+    "facet?": str(),
+    "ref?": str(),
+    "extra?": extra,
+  });
 
 const heatCell: Check = (value, path, problems) => {
   if (value === null) return;
-  if (isObject(value)) return obj({ value: nullable(num), "tone?": oneOf(TONES), "words?": str() })(value, path, problems);
+  if (isObject(value)) return obj({ value: nullable(num), "tone?": oneOf(TONES), "words?": str(), "n?": num, "extra?": extra })(value, path, problems);
   num(value, path, problems);
 };
 
@@ -314,96 +511,242 @@ const seriesPoint: Check = (value, path, problems) => {
   value.slice(1).forEach((v, i) => num(v, `${path}/${i + 1}`, problems));
 };
 
-const axis = obj({ label: str(), "min?": num, "max?": num });
+const axis = obj({ label: str(), "unit?": str(), "min?": num, "max?": num, "scale?": oneOf(["linear", "log"]), "better?": oneOf(["higher", "lower"]) });
 
 const envelope = (data: Check, top: boolean) =>
-  obj({ [top ? "ditto_view" : "ditto_view?"]: oneOf([1]), kind: str(), title: str(MAX_TITLE), summary: str(MAX_SUMMARY), "metric?": metric, "note?": str(), data });
+  obj({
+    [top ? "ditto_view" : "ditto_view?"]: oneOf([1, 2]),
+    kind: str(),
+    title: str(MAX_TITLE),
+    summary: str(MAX_SUMMARY),
+    "metric?": metric,
+    "metrics?": metricList,
+    "metric_default?": str(),
+    "highlight?": arr(str()),
+    "note?": str(),
+    data,
+  });
 
-const DATA: Record<Exclude<ViewKind, "experiment">, Check> = {
-  ranking: obj({ rows: arr(valueRow) }),
-  intervals: obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow) }),
-  ladder: obj({
-    order: arr((value, path, problems) => (Array.isArray(value) ? arr(str())(value, path, problems) : str()(value, path, problems))),
-    members: arr(obj({ id: str(), label: str(), values: record(nullable(num)), "value?": num, "items?": record(record(nullable(num))), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
-    "value_label?": str(),
-  }),
-  heatmap: obj({ "row_label?": str(), "column_label?": str(), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
-  series: obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
-  scatter: obj({ x: axis, y: axis, points: arr(obj({ id: str(), x: num, y: num, "label?": str(), "group?": str(), "count?": num, "ref?": str() })), "diagonal?": oneOf([true, false]) }),
-  table: obj({ columns: arr(obj({ label: str(), "unit?": str(), "decimals?": oneOf([0, 1, 2, 3, 4, 5, 6]) })), rows: arr(arr(tableCell)) }),
+/** Each kind's data; `multi` is whether the view has `metrics`, which makes rows give "by_metric". */
+const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> = {
+  ranking: (multi) => obj({ rows: arr(valueRow(multi)), "facet_label?": str() }),
+  intervals: (multi) => obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow(multi)), "facet_label?": str() }),
+  ladder: (multi) =>
+    obj({
+      order: arr((value, path, problems) => (Array.isArray(value) ? arr(str())(value, path, problems) : str()(value, path, problems))),
+      members: arr(
+        obj({ id: str(), label: str(), values: record(nullable(num)), "value?": num, [multi ? "by_metric" : "by_metric?"]: record(metricCell), "items?": record(record(nullable(num))), "tone?": oneOf(TONES), "words?": str(), "ref?": str() }),
+      ),
+      "value_label?": str(),
+    }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
+  series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
+  scatter: () =>
+    obj({
+      x: axis,
+      y: axis,
+      points: arr(obj({ id: str(), x: num, y: num, "label?": str(), "group?": str(), "count?": num, "x_lo?": num, "x_hi?": num, "y_lo?": num, "y_hi?": num, "facet?": str(), "ref?": str() })),
+      "diagonal?": oneOf([true, false]),
+      "frontier?": oneOf([true, false]),
+      "labels?": oneOf(["auto", "all", "frontier", "none"]),
+      "connect?": oneOf(["group"]),
+      "facet_label?": str(),
+    }),
+  table: () => obj({ columns: arr(obj({ label: str(), "unit?": str(), "decimals?": decimals })), rows: arr(arr(tableCell)) }),
+  dist: () =>
+    obj({
+      "mode?": oneOf(["auto", "points", "counts", "box", "raincloud"]),
+      "levels?": arr(num),
+      "facet_label?": str(),
+      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "facet?": str(), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+    }),
+  bump: () =>
+    obj({
+      columns: arr(str()),
+      "show?": oneOf(["rank", "value"]),
+      "better?": arr(oneOf(["higher", "lower"])),
+      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+    }),
 };
 
-/** Checks the meaning the shapes can't: unique ids, ranges in order, matching lengths, known rungs, times. */
-function checkMeaning(view: View, path: string, problems: Problem[]) {
-  const unique = (ids: string[], where: string, field = "id") => {
+/** A metric cell's number and its parts, whichever way it is written; a missing cell is "not measured". */
+export const cellParts = (cell: MetricCell | undefined): MetricValue => (cell === null || cell === undefined ? { value: null } : typeof cell === "number" ? { value: cell } : cell);
+
+/** Checks the meaning the shapes can't: unique ids, ranges in order, matching lengths, known rungs, times, metric ids. `parent` is the experiment's metrics, for a child view. */
+function checkMeaning(view: View, path: string, problems: Problem[], parent?: MetricDef[]) {
+  const push = (code: ProblemCode, at: string, message: string) => problems.push({ code, path: at, message });
+  /** Ids unique per view, or per facet where items have one: the same id in two facets is the same member. */
+  const unique = (items: { id: string; facet?: string }[], where: string) => {
     const seen = new Set<string>();
-    ids.forEach((id, index) => {
-      if (seen.has(id)) problems.push({ code: "duplicate_id", path: `${path}/data/${where}/${index}/${field}`, message: `The id "${id}" is used twice; ids must be unique.` });
-      seen.add(id);
+    items.forEach(({ id, facet }, index) => {
+      const key = `${facet ?? ""}\u0000${id}`;
+      if (seen.has(key)) push("duplicate_id", `${path}/data/${where}/${index}/id`, `The id "${id}" is used twice${facet === undefined ? "" : ` in facet "${facet}"`}; ids must be unique${facet === undefined ? "" : " within a facet"}.`);
+      seen.add(key);
     });
   };
   const ordered = (lo: number | undefined, hi: number | undefined, at: string) => {
-    if (lo !== undefined && hi !== undefined && lo > hi) problems.push({ code: "bad_range", path: at, message: `lo (${lo}) is above hi (${hi}).` });
+    if (lo !== undefined && hi !== undefined && lo > hi) push("bad_range", at, `lo (${lo}) is above hi (${hi}).`);
   };
-  const m = view.metric;
-  if (m?.min !== undefined && m.max !== undefined && m.min >= m.max) problems.push({ code: "bad_range", path: `${path}/metric`, message: "metric.min must be below metric.max." });
+  const positive = (values: (number | undefined | null)[], at: string, what: string) => {
+    if (values.some((v) => typeof v === "number" && v <= 0)) push("bad_value", at, `${what} is on a log scale, so every value must be above 0.`);
+  };
+  const checkMetric = (m: Metric, at: string) => {
+    if (m.min !== undefined && m.max !== undefined && m.min >= m.max) push("bad_range", at, "min must be below max.");
+    if (m.better === "target" && m.target === undefined) push("missing", `${at}/target`, 'better "target" needs "target", the best value.');
+    if (m.scale === "log" && m.min !== undefined && m.min <= 0) push("bad_value", `${at}/min`, "A log scale's min must be above 0.");
+  };
+  if (view.metric) checkMetric(view.metric, `${path}/metric`);
+
+  // metrics: defined here, or ids of the experiment's.
+  let defs: MetricDef[] | undefined;
+  if (view.metrics) {
+    if (!METRIC_KINDS.includes(view.kind)) push("bad_value", `${path}/metrics`, `"metrics" works on ${METRIC_KINDS.join(", ")}; this is a ${view.kind}.`);
+    if (view.metric && view.kind !== "ladder") push("bad_value", `${path}/metric`, 'A view has "metric" or "metrics", not both (a ladder may have both: "metric" is its rung axis).');
+    if (typeof view.metrics[0] === "string") {
+      const ids = view.metrics as string[];
+      if (!parent) push("bad_value", `${path}/metrics`, "A list of metric ids only works inside an experiment that defines its metrics.");
+      else
+        ids.forEach((id, i) => {
+          if (!parent.some((m) => m.id === id)) push("bad_value", `${path}/metrics/${i}`, `"${id}" is not one of the experiment's metrics.`);
+        });
+      defs = parent?.filter((m) => ids.includes(m.id));
+    } else {
+      defs = view.metrics as MetricDef[];
+      defs.forEach((m, i) => {
+        if (defs!.findIndex((other) => other.id === m.id) !== i) push("duplicate_id", `${path}/metrics/${i}/id`, `The metric id "${m.id}" is used twice.`);
+      });
+      defs.forEach((m, i) => checkMetric(m, `${path}/metrics/${i}`));
+    }
+    if (view.metric_default !== undefined && !(view.metrics as (string | MetricDef)[]).some((m) => (typeof m === "string" ? m : m.id) === view.metric_default))
+      push("bad_value", `${path}/metric_default`, `"${view.metric_default}" is not one of the view's metrics.`);
+  } else if (view.metric_default !== undefined) push("bad_value", `${path}/metric_default`, '"metric_default" needs "metrics".');
+
+  /** A row's value: by_metric with metrics, else value. */
+  const checkValues = (row: { value?: number; by_metric?: Record<string, MetricCell> }, at: string) => {
+    if (defs) {
+      if (row.value !== undefined && view.kind !== "ladder") push("bad_value", `${at}/value`, 'With "metrics", a row gives "by_metric", not "value".');
+      if (!row.by_metric) return;
+      for (const [id, cell] of Object.entries(row.by_metric)) {
+        const def = defs.find((m) => m.id === id);
+        const cellAt = `${at}/by_metric/${pointer(id)}`;
+        if (!def) {
+          push("bad_value", cellAt, `"${id}" is not one of the view's metrics.`);
+          continue;
+        }
+        const parts = cellParts(cell);
+        ordered(parts.lo, parts.hi, cellAt);
+        if (parts.rank_range) ordered(parts.rank_range[0], parts.rank_range[1], `${cellAt}/rank_range`);
+        if (def.scale === "log") positive([parts.value, parts.lo, parts.hi], cellAt, `"${def.label}"`);
+      }
+    } else {
+      if (row.by_metric) push("bad_value", `${at}/by_metric`, '"by_metric" needs "metrics" on the view.');
+    }
+  };
+
   switch (view.kind) {
     case "ranking":
     case "intervals":
-      unique(view.data.rows.map((row) => row.id), "rows");
-      view.data.rows.forEach((row, i) => ordered(row.lo, row.hi, `${path}/data/rows/${i}`));
+      unique(view.data.rows, "rows");
+      view.data.rows.forEach((row, i) => {
+        const at = `${path}/data/rows/${i}`;
+        checkValues(row, at);
+        ordered(row.lo, row.hi, at);
+        if (row.rank_range) ordered(row.rank_range[0], row.rank_range[1], `${at}/rank_range`);
+        if (view.metric?.scale === "log") positive([row.value, row.lo, row.hi], at, `"${view.metric.label}"`);
+      });
       break;
     case "ladder": {
       const rungs = view.data.order.flat();
       const known = new Set(rungs);
       rungs.forEach((rung, i) => {
-        if (rungs.indexOf(rung) !== i) problems.push({ code: "duplicate_id", path: `${path}/data/order`, message: `The rung "${rung}" is in the order twice.` });
+        if (rungs.indexOf(rung) !== i) push("duplicate_id", `${path}/data/order`, `The rung "${rung}" is in the order twice.`);
       });
-      unique(view.data.members.map((member) => member.id), "members");
+      unique(view.data.members, "members");
       view.data.members.forEach((member, i) => {
+        checkValues(member, `${path}/data/members/${i}`);
         const rows = [["values", member.values] as const, ...Object.entries(member.items ?? {}).map(([item, values]) => [`items/${pointer(item)}`, values] as const)];
         for (const [where, values] of rows)
           for (const rung of Object.keys(values))
-            if (!known.has(rung)) problems.push({ code: "bad_value", path: `${path}/data/members/${i}/${where}/${pointer(rung)}`, message: `"${rung}" is not a rung in data.order.` });
+            if (!known.has(rung)) push("bad_value", `${path}/data/members/${i}/${where}/${pointer(rung)}`, `"${rung}" is not a rung in data.order.`);
       });
       break;
     }
     case "heatmap": {
       const { rows, columns, cells } = view.data;
-      if (cells.length !== rows.length) problems.push({ code: "bad_shape", path: `${path}/data/cells`, message: `${rows.length} rows but ${cells.length} rows of cells.` });
+      if (cells.length !== rows.length) push("bad_shape", `${path}/data/cells`, `${rows.length} rows but ${cells.length} rows of cells.`);
       cells.forEach((row, i) => {
-        if (row.length !== columns.length) problems.push({ code: "bad_shape", path: `${path}/data/cells/${i}`, message: `${columns.length} columns but ${row.length} cells.` });
+        if (row.length !== columns.length) push("bad_shape", `${path}/data/cells/${i}`, `${columns.length} columns but ${row.length} cells.`);
       });
+      if (view.data.mode === "matrix" || view.data.symmetric) {
+        if (rows.length !== columns.length || rows.some((row, i) => row !== columns[i])) push("bad_shape", `${path}/data/columns`, "A matrix's columns are its rows, in the same order.");
+        else {
+          const valueAt = (i: number, j: number) => {
+            const cell = cells[i]?.[j];
+            return cell !== null && typeof cell === "object" ? cell.value : cell;
+          };
+          for (let i = 0; i < rows.length; i++)
+            for (let j = 0; j < i; j++) if (valueAt(i, j) !== valueAt(j, i)) push("bad_value", `${path}/data/cells/${i}/${j}`, `A matrix is symmetric: ${rows[i]} × ${rows[j]} differs from ${rows[j]} × ${rows[i]}.`);
+        }
+        if (view.metric?.min === undefined || view.metric.max === undefined) push("missing", `${path}/metric`, 'A matrix needs "metric" with "min" and "max", so its colors keep one range.');
+      }
       break;
     }
     case "series": {
-      unique(view.data.lines.map((line) => line.id), "lines");
+      unique(view.data.lines, "lines");
       const time = view.data.x.kind === "time";
       view.data.lines.forEach((line, i) =>
         line.points.forEach((point, j) => {
           const at = `${path}/data/lines/${i}/points/${j}`;
-          if (time && (typeof point[0] !== "string" || Number.isNaN(Date.parse(point[0])))) problems.push({ code: "bad_time", path: `${at}/0`, message: `x must be an ISO time such as "2026-12-10T09:30:00Z"; got ${JSON.stringify(point[0])}.` });
-          if (!time && typeof point[0] === "string") problems.push({ code: "wrong_type", path: `${at}/0`, message: `x must be a number unless x.kind is "time".` });
+          if (time && (typeof point[0] !== "string" || Number.isNaN(Date.parse(point[0])))) push("bad_time", `${at}/0`, `x must be an ISO time such as "2026-12-10T09:30:00Z"; got ${JSON.stringify(point[0])}.`);
+          if (!time && typeof point[0] === "string") push("wrong_type", `${at}/0`, `x must be a number unless x.kind is "time".`);
           if (point.length === 4) ordered(point[2], point[3], at);
         }),
       );
       break;
     }
-    case "scatter":
-      unique(view.data.points.map((point) => point.id), "points");
+    case "scatter": {
+      const { points } = view.data;
+      unique(points, "points");
       for (const key of ["x", "y"] as const) {
-        const { min, max } = view.data[key];
-        if (min !== undefined && max !== undefined && min >= max) problems.push({ code: "bad_range", path: `${path}/data/${key}`, message: `${key}.min must be below ${key}.max.` });
+        const { min, max, scale } = view.data[key];
+        if (min !== undefined && max !== undefined && min >= max) push("bad_range", `${path}/data/${key}`, `${key}.min must be below ${key}.max.`);
+        if (scale === "log") positive([min, ...points.flatMap((p) => [p[key], p[`${key}_lo`], p[`${key}_hi`]])], `${path}/data/${key}`, `${key}`);
+        if (view.data.frontier && !view.data[key].better) push("missing", `${path}/data/${key}/better`, `The frontier needs ${key}.better: which way is better on each axis.`);
       }
-      break;
-    case "table":
-      view.data.rows.forEach((row, i) => {
-        if (row.length !== view.data.columns.length) problems.push({ code: "bad_shape", path: `${path}/data/rows/${i}`, message: `${view.data.columns.length} columns but ${row.length} cells.` });
+      points.forEach((p, i) => {
+        ordered(p.x_lo, p.x_hi, `${path}/data/points/${i}`);
+        ordered(p.y_lo, p.y_hi, `${path}/data/points/${i}`);
       });
       break;
+    }
+    case "table":
+      view.data.rows.forEach((row, i) => {
+        if (row.length !== view.data.columns.length) push("bad_shape", `${path}/data/rows/${i}`, `${view.data.columns.length} columns but ${row.length} cells.`);
+      });
+      break;
+    case "dist": {
+      unique(view.data.rows, "rows");
+      const levels = view.data.levels;
+      if (levels)
+        view.data.rows.forEach((row, i) =>
+          row.values.forEach((v, j) => {
+            if (v !== null && !levels.includes(v)) push("bad_value", `${path}/data/rows/${i}/values/${j}`, `${v} is not one of the levels ${levels.join(", ")}.`);
+          }),
+        );
+      break;
+    }
+    case "bump": {
+      const { columns, rows, better } = view.data;
+      unique(rows, "rows");
+      if (better && better.length !== columns.length) push("bad_shape", `${path}/data/better`, `${columns.length} columns but ${better.length} directions.`);
+      rows.forEach((row, i) => {
+        if (row.values.length !== columns.length) push("bad_shape", `${path}/data/rows/${i}/values`, `${columns.length} columns but ${row.values.length} values.`);
+      });
+      break;
+    }
     case "experiment":
-      if (view.data.leaderboard) checkMeaning(view.data.leaderboard, `${path}/data/leaderboard`, problems);
-      view.data.views?.forEach((child, i) => checkMeaning(child, `${path}/data/views/${i}`, problems));
+      if (view.data.leaderboard) checkMeaning(view.data.leaderboard, `${path}/data/leaderboard`, problems, defs);
+      view.data.views?.forEach((child, i) => checkMeaning(child, `${path}/data/views/${i}`, problems, defs));
       break;
   }
 }
@@ -411,8 +754,8 @@ function checkMeaning(view: View, path: string, problems: Problem[]) {
 /** Checks one view's shape, by its kind; `top` is false for an experiment's child views. */
 function checkView(value: unknown, path: string, problems: Problem[], top: boolean) {
   if (!isObject(value)) return void problems.push({ code: "not_object", path, message: `A view is a JSON object; got ${typeName(value)}.` });
-  if (value.ditto_view !== undefined && value.ditto_view !== 1)
-    return void problems.push({ code: "unknown_version", path: `${path}/ditto_view`, message: `This page draws ditto_view 1; got ${JSON.stringify(value.ditto_view)}.` });
+  if (value.ditto_view !== undefined && value.ditto_view !== 1 && value.ditto_view !== 2)
+    return void problems.push({ code: "unknown_version", path: `${path}/ditto_view`, message: `This page draws ditto_view 2 (and 1); got ${JSON.stringify(value.ditto_view)}.` });
   const kind = value.kind;
   if (kind === "experiment") {
     if (!top) return void problems.push({ code: "bad_value", path: `${path}/kind`, message: "An experiment can't hold another experiment." });
@@ -426,7 +769,7 @@ function checkView(value: unknown, path: string, problems: Problem[], top: boole
   if (typeof kind !== "string" || !(kind in DATA)) {
     return void problems.push({ code: kind === undefined ? "missing" : "unknown_kind", path: `${path}/kind`, message: `"kind" must be one of ${VIEW_KINDS.join(", ")}; got ${JSON.stringify(kind)}.` });
   }
-  envelope(DATA[kind as keyof typeof DATA], top)(value, path, problems);
+  envelope(DATA[kind as keyof typeof DATA](Array.isArray(value.metrics)), top)(value, path, problems);
 }
 
 /**
@@ -460,5 +803,6 @@ export function validateView(input: unknown): ValidateResult {
   const problems: Problem[] = [];
   checkView(value, "", problems, true);
   if (!problems.length) checkMeaning(value as View, "", problems);
-  return problems.length ? { ok: false, ...named, problems } : { ok: true, view: value as View };
+  // Version 1 is a subset of 2: read as 2, so the drawing code knows one version.
+  return problems.length ? { ok: false, ...named, problems } : { ok: true, view: { ...(value as View), ditto_view: VIEW_VERSION } };
 }

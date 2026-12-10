@@ -198,6 +198,59 @@
   color: var(--dt-neutral);
 }
 
+/* The metric picker and the order button */
+
+.dt-pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc-space-1) var(--sc-space-2);
+  font-size: var(--sc-size-sm);
+}
+
+.dt-picker-label {
+  color: var(--sc-text-muted);
+}
+
+.dt-select {
+  min-block-size: 28px;
+  padding: 2px var(--sc-space-2);
+  border: var(--sc-border-width) solid var(--sc-border-strong);
+  border-radius: var(--sc-radius);
+  background: var(--sc-bg);
+  color: var(--sc-text);
+  font: inherit;
+}
+
+.dt-select:focus-visible {
+  outline: var(--sc-focus-width) solid var(--sc-focus);
+  outline-offset: 2px;
+}
+
+.dt-said {
+  color: var(--sc-text-muted);
+}
+
+/* Small multiples */
+
+.dt-facet-title {
+  margin: var(--sc-space-2) 0 0;
+  font-size: var(--sc-size-sm);
+  font-weight: var(--sc-weight-strong);
+}
+
+.dt-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+  gap: var(--sc-space-3);
+}
+
+.dt-svg .dt-panel-title {
+  fill: var(--sc-text);
+  font-size: 13px;
+  font-weight: var(--sc-weight-strong);
+}
+
 /* Tables */
 
 .dt-table,
@@ -236,7 +289,7 @@
 
 .dt-rowgrid {
   display: grid;
-  grid-template-columns: 2.5rem minmax(6rem, 14rem) minmax(8rem, 1fr) minmax(4rem, 10rem);
+  grid-template-columns: 3rem minmax(6rem, 14rem) minmax(8rem, 1fr) minmax(4rem, 10rem);
   align-items: center;
   gap: var(--sc-space-2);
 }
@@ -355,6 +408,75 @@
   flex: none;
 }
 
+.dt-muted {
+  opacity: 0.3;
+}
+
+.dt-count {
+  color: var(--sc-text-muted);
+}
+
+/* dist */
+
+.dt-distgrid {
+  display: grid;
+  grid-template-columns: minmax(6rem, 12rem) minmax(8rem, 1fr) minmax(5rem, 9rem);
+  align-items: center;
+  gap: var(--sc-space-2);
+}
+
+.dt-dist-track {
+  display: block;
+  inline-size: 100%;
+  overflow: visible;
+}
+
+.dt-dist-dot {
+  fill: var(--dt-series-1);
+}
+
+.dt-rain {
+  fill-opacity: 0.7;
+}
+
+.dt-median {
+  stroke: var(--sc-text);
+  stroke-width: 2;
+}
+
+.dt-median-behind {
+  stroke: var(--sc-text-muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 2;
+}
+
+.dt-whisker {
+  stroke: var(--sc-text-muted);
+  stroke-width: 1.5;
+}
+
+.dt-box-iqr {
+  fill: color-mix(in srgb, var(--dt-series-1) 25%, transparent);
+  stroke: var(--dt-series-1);
+  stroke-width: 1.5;
+}
+
+.dt-density {
+  fill: color-mix(in srgb, var(--dt-series-1) 30%, transparent);
+  stroke: var(--dt-series-1);
+  stroke-width: 1.25;
+}
+
+.dt-count-segment {
+  stroke: var(--sc-bg);
+  stroke-width: 1.5;
+}
+
+.dt-dist-track .dt-count-text {
+  fill: var(--sc-text);
+  font-size: 11px;
+}
+
 /* Line charts and scatter */
 
 .dt-svg {
@@ -376,6 +498,15 @@
 
 .dt-svg .dt-point-label {
   fill: var(--sc-text);
+  stroke: var(--sc-bg);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.dt-svg-square .dt-range {
+  stroke-opacity: 0.45;
+  stroke-width: 1.5;
 }
 
 .dt-line {
@@ -408,6 +539,47 @@
 
 .dt-scatter-mark {
   fill-opacity: 0.75;
+}
+
+.dt-beaten .dt-scatter-mark {
+  fill-opacity: 0.4;
+}
+
+.dt-frontier {
+  fill: none;
+  stroke: var(--sc-text);
+  stroke-width: 1.75;
+}
+
+.dt-connect {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-opacity: 0.7;
+}
+
+.dt-svg .dt-corner {
+  font-weight: var(--sc-weight-strong);
+}
+
+/* bump */
+
+.dt-steady .dt-line {
+  stroke-opacity: 0.35;
+  stroke-width: 1.25;
+}
+
+.dt-steady path:not(.dt-line) {
+  fill-opacity: 0.4;
+}
+
+.dt-svg .dt-bump-label {
+  fill: var(--sc-text);
+  font-size: 11px;
+}
+
+.dt-svg .dt-column-head {
+  fill: var(--sc-text);
+  font-weight: var(--sc-weight-strong);
 }
 
 .dt-legend {
@@ -479,6 +651,10 @@
 .dt-heat-cell {
   min-inline-size: 4rem;
   text-align: center;
+}
+
+.dt-heat .dt-heat-blank {
+  border-color: transparent;
 }
 
 .dt-heat-row[aria-pressed="true"],

@@ -2,7 +2,10 @@
 
 Status: written for discussion 2026-12-09; decided and built 2026-12-10 as `solid-ditto/viz`. The
 last section, "Decided 2026-12-10", records the decisions, and where the build differs from the
-proposal above it. README.md's Viz section is the reference for the API. Monopole is now Golem.
+proposal above it. README.md's Viz section is the reference for the API. Monopole is now Golem. Version 2 of
+the format (solid-ditto 0.3.0, the top six additions of [viz-research.md](viz-research.md)) adds
+`metrics`, `dist`, `bump`, the scatter frontier, the heatmap matrix, and facets; README.md describes
+them.
 
 The idea: an agent writes a small JSON description of a chart (a "view") into a chat message or an
 experiment result, and any app (Monopole, Prompting Time, Whooper) draws it with the same Solid

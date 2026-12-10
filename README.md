@@ -354,28 +354,97 @@ import { AGENT_GUIDE, ViewBlock, ViewFigure, validateView, type View } from "sol
 
 ````md
 ```ditto-view
-{ "ditto_view": 1, "kind": "ranking", "title": "Judges by rung pairs ordered right",
+{ "ditto_view": 2, "kind": "ranking", "title": "Judges by rung pairs ordered right",
   "summary": "swe-2-medium orders the most pairs right.",
   "metric": { "label": "pairs in order", "better": "higher", "min": 0, "max": 1 },
   "data": { "rows": [ { "id": "swe2", "label": "swe-2-medium", "value": 0.91, "lo": 0.87, "hi": 0.95 } ] } }
 ```
 ````
 
-Every view has `ditto_view: 1`, a `kind`, a `title` (≤ 200 characters), a one-sentence `summary`
-(≤ 1,000), an optional `metric` (`label`, `unit`, `better`, `min`, `max`, `decimals`) and `note`,
-and its `data`. Rows, lines, and cells may carry a `tone` (`good`, `bad`, `warn`, `neutral`) and
-`words`, written beside the mark; a `ref` on a row, line, or point reaches only `onPick`.
+Every view has `ditto_view: 2` (views with `1` still draw: `validateView` reads them as 2), a
+`kind`, a `title` (≤ 200 characters), a one-sentence `summary` (≤ 1,000), an optional `metric`
+(`label`, `unit`, `better`, `target`, `min`, `max`, `decimals`, `scale`, `interval`) and `note`, and
+its `data`. `better` is `higher`, `lower`, or `target` with `target` (the best value, such as 0 for a
+bias); `scale: "log"` draws a log axis; `interval: { level, method }` is written as "ranges: 95% from
+resampling the 5 items". Rows, lines, and cells may carry a `tone` (`good`, `bad`, `warn`,
+`neutral`) and `words`, written beside the mark; a `ref` on a row, line, or point reaches only
+`onPick`. `highlight: [ids]` draws those ids highlighted at first.
 
 | Kind | Draws | `data` |
 | --- | --- | --- |
-| `ranking` | a leaderboard, best first by `metric.better`, with ranks and optional ranges | `rows: [{ id, label, value, lo?, hi?, n?, group?, extra? }]` |
+| `ranking` | a leaderboard, best first by `metric.better`, with ranks and optional ranges; the reader turns it worst first | `rows: [{ id, label, value, lo?, hi?, n?, count?, rank_range?, group?, facet?, extra? }]`, `facet_label?` |
 | `intervals` | each row's value and 95% range, in the given order, against a dashed reference | `reference?: { value, label }`, `rows` as ranking |
-| `ladder` | one line per member across rungs in their known order (shown above the chart); lower rungs scored above higher ones are "out of order" | `order` (best first; a nested array is a tie), `members: [{ id, label, values, value?, items? }]`, `value_label?` |
-| `heatmap` | rows × columns, each number on a stronger color for higher (or better) values | `rows`, `columns`, `cells` (one array per row; `null` is not measured), `row_label?`, `column_label?` |
+| `ladder` | one line per member across rungs in their known order (shown above the chart); lower rungs scored above higher ones are "out of order" | `order` (best first; a nested array is a tie), `members: [{ id, label, values, value?, by_metric?, items? }]`, `value_label?` |
+| `heatmap` | rows × columns, each number on a stronger color for higher (or better) values; `mode: "matrix"` for a symmetric matrix | `rows`, `columns`, `cells` (one array per row; `null` is not measured; a cell may be `{ value, tone?, words?, n?, extra? }`), `row_label?`, `column_label?`, `mode?` |
 | `series` | lines over an `index`, `number`, or `time` x, with optional ranges and a dashed best so far | `x: { label, kind? }`, `lines: [{ id, label, points: [[x, y] or [x, y, lo, hi]] }]`, `derive?: "best_so_far"` |
-| `scatter` | points, identical ones merged and counted, with an optional agreement diagonal | `x`, `y` (`{ label, min?, max? }`), `points: [{ id, x, y, label?, group?, count? }]`, `diagonal?` |
+| `scatter` | points, identical ones merged and counted, with an optional agreement diagonal, Pareto frontier, log axes, and lines joining a group's points | `x`, `y` (`{ label, unit?, min?, max?, scale?, better? }`), `points: [{ id, x, y, label?, group?, count?, x_lo?, x_hi?, y_lo?, y_hi?, facet? }]`, `diagonal?`, `frontier?`, `labels?`, `connect?: "group"` |
 | `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
+| `dist` | each row's raw values: dots, counts of discrete scores, a box, or a raincloud | `rows: [{ id, label, values, facet? }]`, `mode?`, `levels?`, `facet_label?` |
+| `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns`, `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
 | `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict`, `leaderboard?` (a ranking view), `views?` |
+
+#### Several metrics
+
+A `ranking`, `intervals`, `ladder`, or `experiment` may carry `metrics` instead of `metric`: a list
+of `{ id, ...metric fields, summary? }`, and `metric_default` (else the first). Each row (a ladder's
+member) then gives `by_metric: { [id]: number | null | { value, lo?, hi?, n?, count?, rank_range?, tone?, words? } }`
+instead of `value`. Above the chart, a native "Metric" select and an "Order" button whose text is
+the current order ("Best first" / "Worst first"; "Highest first" / "Lowest first" for a metric with
+no `better`) re-sort the rows; a polite live region says "Sorted by …, worst first." Rank 1 is
+always the best by the picked metric (by distance from `target` for `better: "target"`), so worst
+first starts at the last rank; a value that is `null` shows "—" and sorts last either way.
+
+The library computes no statistics: the app passes each row's range, its count ("41/45"), its
+`rank_range` (shown as "1–4" instead of a single rank), and its `tone`, per metric. A metric without
+`better` has no ranks and shows tone words in gray. The axis, its caption, the interval legend, the
+words in each row's name, and the table form (every metric a column, sorted the same way) follow the
+picked metric. The view's `summary` describes the default metric: while another is picked, a line
+under it says so, or a ranking or intervals view shows that metric's own `summary`. A ladder may
+have both fields: `metric` is its rung axis and `metrics` sort its members.
+
+Inside an `experiment` with `metrics`, the leaderboard and child views may list metric ids
+(`"metrics": ["pairs", "gap"]`). One picker and one order button above the leaderboard drive every
+child that has the picked metric; a child without it keeps its own and says so.
+
+#### Small multiples and one highlight
+
+Rows of `ranking` and `intervals`, scatter points, and dist rows may have a `facet` (named by
+`data.facet_label`): each facet draws as its own panel on axes shared by all of them. Ids are unique
+within a facet, and the same id in two facets is the same member. A click or Enter on a row, point,
+or member highlights its id (others are muted) and writes its values under the chart; the highlight
+is one list for the whole figure, so it shows in every facet and in every view of an experiment.
+`ladder` and `series` don't take facets yet.
+
+#### The new kinds and options in detail
+
+- **`dist`** `mode`: `auto` (default) picks `counts` for discrete scores (`levels` given, or whole
+  numbers with at most 10 distinct values), `points` under 20 values a row, `raincloud` up to 200,
+  and `box` above. `points` stacks equal values with a dashed median line; `counts` splits a bar
+  per row into one segment per score, each saying its score and count; `box` draws the quartiles
+  and whiskers to the lowest and highest values; `raincloud` adds a half density (Gaussian kernel,
+  Silverman's bandwidth) and every value. These quartiles and densities are the only numbers the
+  library derives, because drawing needs them.
+- **`bump`** ranks each column by its `better` (default `higher`), rank 1 at the top, ties sharing a
+  rank. A row whose line crosses another (changes places) keeps full color; the rest are lighter.
+  Each row's name gives its rank and value per column and how many lines it crosses.
+- **`heatmap` `mode: "matrix"`** (or `symmetric: true`): rows equal columns, cells symmetric,
+  `metric.min` and `metric.max` required so the colors keep one range. Only the lower triangle
+  draws; the diagonal and the last column are blank, and the arrow keys stay below the diagonal. A
+  cell's details add its `n` and `extra` values (such as exact agreement beside kappa).
+- **`scatter`** `frontier: true` needs `x.better` and `y.better`: a step line joins the points no
+  other point beats on both axes, the others draw lighter, and each point's name says "on the
+  frontier" or "beaten on both axes". `labels`: `auto` (frontier points with the frontier, else
+  every point up to 12), `all`, `frontier`, `none`; highlighted points are always named.
+  `connect: "group"` joins each group's points in the order given. `scale: "log"` axes need values
+  above 0 and say "log scale". A corner note says which way is better.
+
+Where the build differs from the sketches in [docs/viz-research.md](docs/viz-research.md): the app
+passes rank ranges as `rank_range: [best, worst]` per value (the library has no `ranks: "spread"`
+rule and no `tone: "auto"`); the order button's text says the order, so it has no `aria-pressed`;
+an experiment's `metrics` sit beside its `title`, with `question` and the rest still in `data`;
+`facet` goes on rows and points, not on the view; heatmap `mode: "matrix"` and the sketch's
+`symmetric: true` mean the same; dist and bump have no order button; table columns don't sort yet;
+scatter has no x and y metric pickers.
 
 `AGENT_GUIDE` is this format as a page of Markdown, with an example per kind, for an agent's prompt.
 
@@ -385,7 +454,10 @@ and its `data`. Rows, lines, and cells may carry a `tone` (`good`, `bad`, `warn`
 problems: [{ code, path, message }], title?, summary? }`, with a JSON Pointer `path` and a code:
 `not_json`, `too_large`, `not_object`, `unknown_version`, `unknown_kind`, `missing`,
 `unknown_field`, `wrong_type`, `not_finite`, `bad_value`, `too_long`, `duplicate_id`, `bad_shape`
-(lengths that don't match), `bad_range` (`lo` above `hi`), `bad_time`. Its module imports nothing
+(lengths that don't match, a matrix whose columns aren't its rows), `bad_range` (`lo` above `hi`),
+`bad_time`. It also checks that metric ids exist and are unique, that rows give `by_metric` with
+`metrics` and `value` without, that log axes have only values above 0, and that a matrix is
+symmetric. Its module imports nothing
 from Solid. A view's JSON may be up to 1 MB (`MAX_VIEW_BYTES`); nothing else is limited.
 `parseViewBlocks(markdown)` returns each `ditto-view` block with its `source`, `start` and `end`
 offsets, `closed`, and its `result` once closed.
@@ -399,6 +471,9 @@ offsets, `closed`, and its `result` once closed.
 | `onOpenLarger(view)` | | your larger place; without it, "Open larger" opens a dialog, which Esc closes, giving the focus back |
 | `onPick(ref)`, `pickLabel` | , `"Open"` | a button in a picked mark's details calls it with the mark's `ref` |
 | `rowLimit` | `12` | rows tables and heatmaps show before "Show all N rows" |
+| `metric`, `onMetricChange(id)` | the view's `metric_default` | the picked metric; without `metric` the figure keeps the reader's pick while it is on screen |
+| `order`, `onOrderChange(order)` | `"best_first"` | `best_first` or `worst_first` |
+| `highlight`, `onHighlightChange(ids)` | the view's `highlight` | the ids drawn highlighted in every view the figure draws |
 
 `ViewBlock` takes the same props plus `source` (the block's JSON) and `streaming`: while streaming,
 JSON that doesn't check yet shows "Drawing chart…". A view that fails shows its title, summary,

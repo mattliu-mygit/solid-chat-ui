@@ -1,8 +1,8 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { axisFor, formatNumber, pressKeys, scale } from "./common";
+import { formatNumber, place, pressKeys, scaleAxis, seriesColor, spreadApart, type ScaleAxis } from "./common";
 import { Frame, PickButton, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
-import type { ScatterPoint, ScatterView } from "./spec";
+import type { Axis, ScatterPoint, ScatterView } from "./spec";
 
 const WIDTH = 520;
 const HEIGHT = 380;
@@ -10,8 +10,11 @@ const LEFT = 52;
 const RIGHT = 24;
 const TOP = 16;
 const BOTTOM = 44;
+const LABEL_GAP = 12;
 /** Up to this many marks, each is a button the Tab key reaches; past it, Show as table is the keyboard's way to the values. */
 const FOCUSABLE_MARKS = 200;
+/** With labels "auto" and no frontier, every point is named up to this many. */
+const AUTO_LABELS = 12;
 
 /** Points at the same place in the same group, drawn as one mark sized by their count. */
 interface Merged {
@@ -21,61 +24,269 @@ interface Merged {
   group: number;
   count: number;
   points: ScatterPoint[];
+  /** No other mark in its panel beats it on both axes (only with the frontier on). */
+  frontier: boolean;
+}
+
+/** Whether a is at least as good as b on an axis, by its direction. */
+const atLeast = (a: number, b: number, better: Axis["better"]) => (better === "lower" ? a <= b : a >= b);
+
+/** Marks no other mark beats on both axes: a mark is dominated when another is at least as good on both and differs on one. */
+function frontierOf(marks: Merged[], x: Axis, y: Axis): Set<string> {
+  const keep = new Set<string>();
+  for (const mark of marks) {
+    const beaten = marks.some((other) => other !== mark && atLeast(other.x, mark.x, x.better) && atLeast(other.y, mark.y, y.better) && (other.x !== mark.x || other.y !== mark.y));
+    if (!beaten) keep.add(mark.key);
+  }
+  return keep;
+}
+
+const axisName = (axis: Axis, scale: ScaleAxis) => `${axis.label}${axis.unit ? ` (${axis.unit})` : ""}${scale.log ? ", log scale" : ""}`;
+
+/** Where "better" points, in words and as an arrow, when both axes have a direction. */
+function betterCorner(x: Axis, y: Axis): { arrow: string; words: string; right: boolean; top: boolean } | null {
+  if (!x.better || !y.better) return null;
+  const right = x.better === "higher";
+  const top = y.better === "higher";
+  return {
+    arrow: top ? (right ? "↗" : "↖") : right ? "↘" : "↙",
+    words: `toward the ${top ? "top" : "bottom"} ${right ? "right" : "left"}: ${x.better} ${x.label}, ${y.better} ${y.label}`,
+    right,
+    top,
+  };
 }
 
 /**
  * scatter: one mark per point at x across and y up, in its group's color and shape. Identical
  * points share one mark, sized by and labeled with their count. With diagonal, a dashed line is
- * where x equals y: on it the two agree. A click or Enter on a mark writes its points under the
- * chart; the legend picks a group.
+ * where x equals y: on it the two agree. With frontier, a step line joins the points no other point
+ * beats on both axes, and the points it leaves out are lighter. connect "group" joins a group's
+ * points in their given order, such as one model's thinking levels. Axes may be log. Points with a
+ * facet draw in one panel per facet on shared axes. A click or Enter on a mark highlights its
+ * points (in every view the figure draws) and writes them under the chart; the legend picks a group.
  */
 export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
-  const [picked, setPicked] = createSignal<string | null>(null);
   const [group, setGroup] = createSignal<string | null>(null);
   const data = () => props.view.data;
   const groups = createMemo(() => [...new Set(data().points.map((p) => p.group ?? ""))]);
-  const merged = createMemo(() => {
-    const byKey = new Map<string, Merged>();
-    for (const point of data().points) {
-      const key = `${point.group ?? ""}|${point.x}|${point.y}`;
-      const mark = byKey.get(key) ?? { key, x: point.x, y: point.y, group: groups().indexOf(point.group ?? ""), count: 0, points: [] };
-      mark.count += point.count ?? 1;
-      mark.points.push(point);
-      byKey.set(key, mark);
-    }
-    return [...byKey.values()];
+  const panels = createMemo(() => {
+    const names = [...new Set(data().points.map((p) => p.facet))];
+    return names.map((name) => {
+      const byKey = new Map<string, Merged>();
+      for (const point of data().points.filter((p) => p.facet === name)) {
+        const key = `${point.facet ?? ""}|${point.group ?? ""}|${point.x}|${point.y}`;
+        const mark = byKey.get(key) ?? { key, x: point.x, y: point.y, group: groups().indexOf(point.group ?? ""), count: 0, points: [], frontier: false };
+        mark.count += point.count ?? 1;
+        mark.points.push(point);
+        byKey.set(key, mark);
+      }
+      const marks = [...byKey.values()];
+      if (data().frontier) {
+        const keep = frontierOf(marks, data().x, data().y);
+        for (const mark of marks) mark.frontier = keep.has(mark.key);
+      }
+      return { name: name === undefined && names.length === 1 ? undefined : (name ?? "Other"), marks };
+    });
   });
-  const most = () => Math.max(1, ...merged().map((mark) => mark.count));
-  const xAxis = createMemo(() => axisFor(data().points.map((p) => p.x), data().x));
-  const yAxis = createMemo(() => axisFor(data().points.map((p) => p.y), data().y));
-  const x = (value: number) => scale(xAxis().min, xAxis().max, LEFT, WIDTH - RIGHT)(value);
-  const y = (value: number) => scale(yAxis().min, yAxis().max, HEIGHT - BOTTOM, TOP)(value);
+  const marks = () => panels().flatMap((panel) => panel.marks);
+  const most = () => Math.max(1, ...marks().map((mark) => mark.count));
+  const xAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.x, p.x_lo ?? p.x, p.x_hi ?? p.x]), data().x));
+  const yAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.y, p.y_lo ?? p.y, p.y_hi ?? p.y]), data().y));
+  const x = (value: number) => place(xAxis(), LEFT, WIDTH - RIGHT)(value);
+  const y = (value: number) => place(yAxis(), HEIGHT - BOTTOM, TOP)(value);
   const radius = (mark: Merged) => (most() === 1 ? 5 : 4 + 10 * Math.sqrt(mark.count / most()));
   const diagonal = () => {
     const low = Math.max(xAxis().min, yAxis().min);
     const high = Math.min(xAxis().max, yAxis().max);
     return low < high ? { low, high } : null;
   };
-  const focusable = () => merged().length <= FOCUSABLE_MARKS;
+  const corner = () => betterCorner(data().x, data().y);
+  const focusable = () => marks().length <= FOCUSABLE_MARKS;
   const groupName = (mark: Merged) => groups()[mark.group];
+  const on = (mark: Merged) => mark.points.some((p) => props.ctx.choice.highlight().includes(p.id));
+  const anyOn = () => marks().some(on);
+  const toggle = (mark: Merged) => props.ctx.choice.setHighlight(on(mark) ? [] : mark.points.map((p) => p.id));
+  const names = (mark: Merged) => mark.points.map((p) => p.label ?? p.id).join(", ");
+  const rangeWords = (p: ScatterPoint) =>
+    [p.x_lo !== undefined && p.x_hi !== undefined ? `${data().x.label} range ${formatNumber(p.x_lo)} to ${formatNumber(p.x_hi)}` : "", p.y_lo !== undefined && p.y_hi !== undefined ? `${data().y.label} range ${formatNumber(p.y_lo)} to ${formatNumber(p.y_hi)}` : ""]
+      .filter(Boolean)
+      .join(", ");
   const markWords = (mark: Merged) => {
-    const names = mark.points.map((p) => p.label ?? p.id).join(", ");
-    return `${data().x.label} ${formatNumber(mark.x)}, ${data().y.label} ${formatNumber(mark.y)}${groupName(mark) ? `, ${groupName(mark)}` : ""}: ${mark.count === 1 ? names : `${mark.count} points (${names})`}`;
+    const facts = [
+      `${data().x.label} ${formatNumber(mark.x)}, ${data().y.label} ${formatNumber(mark.y)}`,
+      ...(groupName(mark) ? [groupName(mark)] : []),
+      ...(mark.points[0].facet !== undefined ? [`${data().facet_label ?? "facet"} ${mark.points[0].facet}`] : []),
+      ...(data().frontier ? [mark.frontier ? "on the frontier" : "beaten on both axes"] : []),
+      ...(mark.count === 1 && rangeWords(mark.points[0]) ? [rangeWords(mark.points[0])] : []),
+    ];
+    return `${facts.join(", ")}: ${mark.count === 1 ? names(mark) : `${mark.count} points (${names(mark)})`}`;
   };
-  const pickedMark = () => merged().find((mark) => mark.key === picked()) ?? null;
+  const labelled = (mark: Merged, panelMarks: Merged[]) => {
+    if (on(mark)) return true;
+    const labels = data().labels ?? "auto";
+    if (labels === "all") return true;
+    if (labels === "frontier") return mark.frontier;
+    if (labels === "auto") return data().frontier ? mark.frontier : panelMarks.length <= AUTO_LABELS;
+    return false;
+  };
+  const pickedMark = () => marks().find(on) ?? null;
   const table = (): TableModel => {
     const grouped = groups().some(Boolean);
     const counted = data().points.some((p) => p.count !== undefined);
+    const faceted = data().points.some((p) => p.facet !== undefined);
+    const xRanged = data().points.some((p) => p.x_lo !== undefined);
+    const yRanged = data().points.some((p) => p.y_lo !== undefined);
+    const frontierKeys = new Set(marks().flatMap((mark) => (mark.frontier ? mark.points.map((p) => p) : [])));
     return {
-      columns: [{ label: "Point" }, ...(grouped ? [{ label: "Group" }] : []), { label: data().x.label, numeric: true }, { label: data().y.label, numeric: true }, ...(counted ? [{ label: "Count", numeric: true }] : [])],
+      columns: [
+        { label: "Point" },
+        ...(faceted ? [{ label: data().facet_label ?? "Facet" }] : []),
+        ...(grouped ? [{ label: "Group" }] : []),
+        { label: axisName(data().x, xAxis()), numeric: true },
+        ...(xRanged ? [{ label: `${data().x.label} low`, numeric: true }, { label: `${data().x.label} high`, numeric: true }] : []),
+        { label: axisName(data().y, yAxis()), numeric: true },
+        ...(yRanged ? [{ label: `${data().y.label} low`, numeric: true }, { label: `${data().y.label} high`, numeric: true }] : []),
+        ...(counted ? [{ label: "Count", numeric: true }] : []),
+        ...(data().frontier ? [{ label: "Frontier" }] : []),
+      ],
       rows: data().points.map((p) => [
         { text: p.label ?? p.id },
+        ...(faceted ? [{ text: p.facet ?? "" }] : []),
         ...(grouped ? [{ text: p.group ?? "" }] : []),
         { text: formatNumber(p.x), numeric: true },
+        ...(xRanged ? [{ text: formatNumber(p.x_lo), numeric: true }, { text: formatNumber(p.x_hi), numeric: true }] : []),
         { text: formatNumber(p.y), numeric: true },
+        ...(yRanged ? [{ text: formatNumber(p.y_lo), numeric: true }, { text: formatNumber(p.y_hi), numeric: true }] : []),
         ...(counted ? [{ text: formatNumber(p.count ?? 1), numeric: true }] : []),
+        ...(data().frontier ? [{ text: frontierKeys.has(p) ? "on the frontier" : "beaten" }] : []),
       ]),
     };
+  };
+  /** One chart: the points of one facet, on the shared axes. */
+  const Plot = (panel: { name?: string; marks: Merged[] }) => {
+    const frontierPath = () => {
+      const keep = panel.marks.filter((mark) => mark.frontier).sort((a, b) => a.x - b.x || a.y - b.y);
+      return keep.map((mark, i) => (i ? `H${x(mark.x).toFixed(1)}V${y(mark.y).toFixed(1)}` : `M${x(mark.x).toFixed(1)},${y(mark.y).toFixed(1)}`)).join("");
+    };
+    // Lines through each group's points in their given order.
+    const connections = () =>
+      data().connect === "group"
+        ? groups().map((name, index) => {
+            const points = data().points.filter((p) => (p.group ?? "") === name && (panel.name === undefined || (p.facet ?? "Other") === panel.name));
+            return { index, d: points.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(""), name, count: points.length };
+          }).filter((line) => line.count > 1)
+        : [];
+    const labels = createMemo(() => {
+      const shown = panel.marks.filter((mark) => labelled(mark, panel.marks));
+      const spread = spreadApart(
+        shown.map((mark) => y(mark.y) + 4),
+        LABEL_GAP,
+        TOP,
+        HEIGHT - BOTTOM,
+      );
+      return shown.map((mark, i) => ({ mark, y: spread[i] }));
+    });
+    const whiskers = () => panel.marks.flatMap((mark) => mark.points.map((p) => ({ p, mark })));
+    return (
+      <svg
+        class={{ "dt-svg": true, "dt-svg-square": true, "dt-panel": panel.name !== undefined }}
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        style={{ "min-inline-size": `${Math.round(WIDTH * (panel.name === undefined ? 0.7 : 0.55))}px` }}
+        role="group"
+        aria-label={`${props.view.title}${panel.name !== undefined ? `, ${panel.name}` : ""}: chart`}
+      >
+        <YAxis ticks={yAxis().ticks} y={y} left={LEFT} right={WIDTH - RIGHT} />
+        <g aria-hidden="true">
+          <For each={xAxis().ticks}>
+            {(tick) => (
+              <>
+                <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1={TOP} y2={HEIGHT - BOTTOM} />
+                <text class="dt-axis-text" x={x(tick)} y={HEIGHT - BOTTOM + 16} text-anchor="middle">
+                  {formatNumber(tick)}
+                </text>
+              </>
+            )}
+          </For>
+          <text class="dt-axis-text" x={(LEFT + WIDTH - RIGHT) / 2} y={HEIGHT - 6} text-anchor="middle">
+            {axisName(data().x, xAxis())}
+          </text>
+          <text class="dt-axis-text" x={12} y={(TOP + HEIGHT - BOTTOM) / 2} text-anchor="middle" transform={`rotate(-90 12 ${(TOP + HEIGHT - BOTTOM) / 2})`}>
+            {axisName(data().y, yAxis())}
+          </text>
+          <Show when={panel.name}>
+            {(name) => (
+              <text class="dt-panel-title" x={LEFT + 4} y={TOP + 12}>
+                {name()}
+              </text>
+            )}
+          </Show>
+          <Show when={corner()}>
+            {(c) => (
+              <text class="dt-axis-text dt-corner" x={c().right ? WIDTH - RIGHT - 4 : LEFT + 4} y={c().top ? TOP + (panel.name ? 28 : 12) : HEIGHT - BOTTOM - 6} text-anchor={c().right ? "end" : "start"}>
+                {c().arrow} better
+              </text>
+            )}
+          </Show>
+          <Show when={data().diagonal && diagonal()}>
+            {(d) => (
+              <>
+                <line class="dt-reference" x1={x(d().low)} y1={y(d().low)} x2={x(d().high)} y2={y(d().high)} />
+                <text class="dt-axis-text" x={x(d().low + 0.7 * (d().high - d().low)) + 8} y={y(d().low + 0.7 * (d().high - d().low)) + 12}>
+                  agree
+                </text>
+              </>
+            )}
+          </Show>
+          <For each={connections()}>{(line) => <path class={{ "dt-connect": true, "dt-dim": group() !== null && line.name !== group() }} d={line.d} stroke={seriesColor(line.index)} />}</For>
+          <Show when={data().frontier}>
+            <path class="dt-frontier" d={frontierPath()} />
+          </Show>
+          <For each={whiskers()}>
+            {({ p, mark }) => (
+              <>
+                <Show when={p.x_lo !== undefined && p.x_hi !== undefined}>
+                  <line class="dt-range" x1={x(p.x_lo!)} x2={x(p.x_hi!)} y1={y(p.y)} y2={y(p.y)} stroke={seriesColor(mark.group)} />
+                </Show>
+                <Show when={p.y_lo !== undefined && p.y_hi !== undefined}>
+                  <line class="dt-range" x1={x(p.x)} x2={x(p.x)} y1={y(p.y_lo!)} y2={y(p.y_hi!)} stroke={seriesColor(mark.group)} />
+                </Show>
+              </>
+            )}
+          </For>
+        </g>
+        <For each={panel.marks}>
+          {(mark) => (
+            <g
+              class={{ "dt-point": true, "dt-picked": on(mark), "dt-dim": (group() !== null && groupName(mark) !== group()) || (anyOn() && !on(mark)), "dt-beaten": data().frontier === true && !mark.frontier }}
+              role={focusable() ? "button" : undefined}
+              tabindex={focusable() ? 0 : undefined}
+              aria-pressed={focusable() ? (on(mark) ? "true" : "false") : undefined}
+              aria-label={focusable() ? markWords(mark) : undefined}
+              aria-hidden={focusable() ? undefined : "true"}
+              onClick={() => toggle(mark)}
+              onKeyDown={pressKeys(() => toggle(mark))}
+            >
+              <Mark class="dt-scatter-mark" index={mark.group} x={x(mark.x)} y={y(mark.y)} r={radius(mark) + (on(mark) ? 2 : 0)} />
+              <Show when={mark.count > 1}>
+                <text class="dt-point-label" x={x(mark.x) + radius(mark) + 3} y={y(mark.y) + 4}>
+                  {mark.count}
+                </text>
+              </Show>
+            </g>
+          )}
+        </For>
+        <g aria-hidden="true">
+          <For each={labels()}>
+            {(label) => (
+              <text class="dt-point-label" x={x(label.mark.x) + radius(label.mark) + (label.mark.count > 1 ? 16 : 4)} y={label.y}>
+                {label.mark.points[0].label ?? label.mark.points[0].id}
+                {label.mark.points.length > 1 ? ` +${label.mark.points.length - 1}` : ""}
+              </text>
+            )}
+          </For>
+        </g>
+      </svg>
+    );
   };
   return (
     <Frame
@@ -94,59 +305,9 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
         </Show>
       }
     >
-      <svg class="dt-svg dt-svg-square" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} style={{ "min-inline-size": `${Math.round(WIDTH * 0.7)}px` }} role="group" aria-label={`${props.view.title}: chart`}>
-        <YAxis ticks={yAxis().ticks} y={y} left={LEFT} right={WIDTH - RIGHT} />
-        <g aria-hidden="true">
-          <For each={xAxis().ticks}>
-            {(tick) => (
-              <text class="dt-axis-text" x={x(tick)} y={HEIGHT - BOTTOM + 16} text-anchor="middle">
-                {formatNumber(tick)}
-              </text>
-            )}
-          </For>
-          <text class="dt-axis-text" x={(LEFT + WIDTH - RIGHT) / 2} y={HEIGHT - 6} text-anchor="middle">
-            {data().x.label}
-          </text>
-          <text class="dt-axis-text" x={12} y={(TOP + HEIGHT - BOTTOM) / 2} text-anchor="middle" transform={`rotate(-90 12 ${(TOP + HEIGHT - BOTTOM) / 2})`}>
-            {data().y.label}
-          </text>
-          <Show when={data().diagonal && diagonal()}>
-            {(d) => (
-              <>
-                <line class="dt-reference" x1={x(d().low)} y1={y(d().low)} x2={x(d().high)} y2={y(d().high)} />
-                <text class="dt-axis-text" x={x(d().low + 0.7 * (d().high - d().low)) + 8} y={y(d().low + 0.7 * (d().high - d().low)) + 12}>
-                  agree
-                </text>
-              </>
-            )}
-          </Show>
-        </g>
-        <For each={merged()}>
-          {(mark) => {
-            const on = () => picked() === mark.key;
-            const toggle = () => setPicked(on() ? null : mark.key);
-            return (
-              <g
-                class={{ "dt-point": true, "dt-picked": on(), "dt-dim": group() !== null && groupName(mark) !== group() }}
-                role={focusable() ? "button" : undefined}
-                tabindex={focusable() ? 0 : undefined}
-                aria-pressed={focusable() ? (on() ? "true" : "false") : undefined}
-                aria-label={focusable() ? markWords(mark) : undefined}
-                aria-hidden={focusable() ? undefined : "true"}
-                onClick={toggle}
-                onKeyDown={pressKeys(toggle)}
-              >
-                <Mark class="dt-scatter-mark" index={mark.group} x={x(mark.x)} y={y(mark.y)} r={radius(mark) + (on() ? 2 : 0)} />
-                <Show when={mark.count > 1}>
-                  <text class="dt-point-label" x={x(mark.x) + radius(mark) + 3} y={y(mark.y) + 4}>
-                    {mark.count}
-                  </text>
-                </Show>
-              </g>
-            );
-          }}
-        </For>
-      </svg>
+      <div class={{ "dt-panels": panels().length > 1 }}>
+        <For each={panels()}>{(panel) => Plot(panel)}</For>
+      </div>
       <Show when={groups().length > 1}>
         <Legend
           label="Groups"
@@ -154,6 +315,17 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
           onPick={setGroup}
           items={groups().map((name, index) => ({ id: name, index, label: name || "no group", aria: `${index + 1}. ${name || "no group"}: ${data().points.filter((p) => (p.group ?? "") === name).length} points` }))}
         />
+      </Show>
+      <Show when={data().frontier || corner() || data().connect}>
+        <p class="dt-axis-note">
+          {[
+            corner() ? `Better is ${corner()!.words}.` : "",
+            data().frontier ? `Solid step line: the frontier, ${marks().filter((mark) => mark.frontier).length} points no other point beats on both axes; lighter points are beaten.` : "",
+            data().connect ? "Thin lines join each group's points in the given order." : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </p>
       </Show>
     </Frame>
   );

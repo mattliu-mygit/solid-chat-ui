@@ -2,7 +2,7 @@
 // models each scored five canned drafts of known quality, best first, on closeness from 1 to 5.
 // The four judges docs/viz-design.md quotes keep their measured rung means and pairwise scores; the
 // other sixteen are invented around them.
-import type { ExperimentView, HeatmapView, IntervalsView, LadderView, RankingView, ScatterView, SeriesView, TableView } from "../src/viz";
+import type { BumpView, DistView, ExperimentView, HeatmapView, IntervalsView, LadderView, MetricDef, MetricValue, RankingView, ScatterView, SeriesView, TableView } from "../src/viz";
 
 const RUNGS = ["verbatim", "paraphrase", "partial", "plausible", "offtopic"] as const;
 const ITEMS = ["pr64911-r1", "pr64930-r2", "pr65002-r1", "pr65017-r3", "pr65120-r1"];
@@ -52,7 +52,7 @@ const ITEM_SCORES: Record<string, number[][]> = {
 const perRung = (values: number[]) => Object.fromEntries(RUNGS.map((rung, i) => [rung, values[i]]));
 
 export const ranking: RankingView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "ranking",
   title: "Judges by rung pairs ordered right",
   summary: "swe-2-medium orders the most rung pairs right (0.91), opus-4-8-medium the fewest (0.80), mostly by scoring adjacent rungs the same. 5 items: gaps under about 0.05 may be noise.",
@@ -75,7 +75,7 @@ export const ranking: RankingView = {
 };
 
 export const intervals: IntervalsView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "intervals",
   title: "Each rung against plausible, all judges",
   summary: "Every rung above plausible scores clearly higher; offtopic is within noise of plausible.",
@@ -92,7 +92,7 @@ export const intervals: IntervalsView = {
 };
 
 export const ladder: LadderView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "ladder",
   title: "Mean closeness per rung, per judge",
   summary: "Every judge puts the rungs in the known order but qwen-4-coder; opus-4-8-medium spreads partial and plausible 2.2 points apart, swe-2-medium only 0.4.",
@@ -111,7 +111,7 @@ export const ladder: LadderView = {
 };
 
 export const heatmap: HeatmapView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "heatmap",
   title: "Mean closeness, judge by rung",
   summary: "The judges agree at both ends of the ladder and differ most on partial drafts, from 2.4 to 3.8.",
@@ -120,7 +120,7 @@ export const heatmap: HeatmapView = {
 };
 
 export const series: SeriesView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "series",
   title: "The top judge's pairs in order, per hill climb",
   summary: "The best judge so far rose from 0.84 to 0.91 over six hill climbs; the median judge stayed near 0.84.",
@@ -136,7 +136,7 @@ export const series: SeriesView = {
 };
 
 export const scatter: ScatterView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "scatter",
   title: "opus-4-8-medium vs swe-2-medium, per draft",
   summary: "The two judges gave the same score on 16 of 25 drafts; where they differ, opus-4-8 scores partial drafts higher.",
@@ -151,7 +151,7 @@ export const scatter: ScatterView = {
 };
 
 export const table: TableView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "table",
   title: "Cost and time per judge",
   summary: "swe-2-medium is also among the cheapest judges; the opus judges cost the most.",
@@ -161,18 +161,230 @@ export const table: TableView = {
   },
 };
 
+// ---- 0.3.0: several metrics, distributions, the frontier, ranks across metrics, agreement ----
+
+/** The two ways to score a judge on the ladder; they crown different judges. */
+const METRICS: MetricDef[] = [
+  { id: "pairs", label: "Rung pairs ordered right", better: "higher", min: 0.7, max: 1, decimals: 2, interval: { level: 0.95, method: "resampling the 5 items" } },
+  {
+    id: "separation",
+    label: "How clearly it separates rungs",
+    unit: "points",
+    better: "higher",
+    decimals: 1,
+    interval: { level: 0.95, method: "resampling the 5 items" },
+    summary: "opus-4-8-medium separates partial from plausible drafts most (2.2 points); swe-2-medium, first by pairs ordered right, hardly separates them (0.4), and qwen-4-coder puts them out of order.",
+  },
+];
+
+/** Each judge's separation: the partial − plausible gap of its rung means. */
+const gap = (means: number[]) => Math.round((means[2] - means[3]) * 10) / 10;
+
+/** The best and worst rank each row could have: 1 + the rows whose low end clears its high end, and n − the rows whose high end is under its low end (the app's rule, as LMArena's). */
+function rankRanges(ranges: { lo: number; hi: number }[]): [number, number][] {
+  return ranges.map((own) => [1 + ranges.filter((other) => other.lo > own.hi).length, ranges.length - ranges.filter((other) => other.hi < own.lo).length]);
+}
+
+const PAIR_RANGES = JUDGES.map(([, , pairs], i) => ({ lo: Math.round((pairs - 0.02 - (i % 3) * 0.005) * 1000) / 1000, hi: Math.min(1, Math.round((pairs + 0.02 + (i % 2) * 0.005) * 1000) / 1000) }));
+const GAP_RANGES = JUDGES.map(([, , , means], i) => ({ lo: Math.round((gap(means) - 0.3 - (i % 3) * 0.05) * 100) / 100, hi: Math.round((gap(means) + 0.3 + (i % 2) * 0.05) * 100) / 100 }));
+const PAIR_RANKS = rankRanges(PAIR_RANGES);
+const GAP_RANKS = rankRanges(GAP_RANGES);
+
+const PAIR_TONES: Record<string, { tone: "warn" | "bad" | "good"; words: string }> = { j_swe2: { tone: "warn", words: "3 wrong" }, j_opus48_med: { tone: "warn", words: "7 ties" } };
+const GAP_TONES: Record<string, { tone: "warn" | "bad" | "good"; words: string }> = {
+  j_opus48_med: { tone: "good", words: "clearly apart" },
+  j_son55_med: { tone: "good", words: "clearly apart" },
+  j_swe2: { tone: "warn", words: "squeezes the middle rungs" },
+  j_qwen4: { tone: "bad", words: "out of order" },
+};
+
+const BY_METRIC: Record<string, Record<string, MetricValue>> = Object.fromEntries(
+  JUDGES.map(([id, , pairs, means], i) => [
+    id,
+    {
+      pairs: { value: pairs, ...PAIR_RANGES[i], count: `${Math.round(pairs * 45)}/45`, rank_range: PAIR_RANKS[i], ...PAIR_TONES[id] },
+      separation: { value: gap(means), ...GAP_RANGES[i], n: 5, rank_range: GAP_RANKS[i], ...GAP_TONES[id] },
+    },
+  ]),
+);
+
+export const judges: RankingView = {
+  ditto_view: 2,
+  kind: "ranking",
+  title: "Judges on the quality ladder, by a metric you pick",
+  summary: "swe-2-medium orders the most rung pairs right (0.91), but its range overlaps the next four: its rank could be anywhere from 1 to 5. opus-4-8-medium orders the fewest.",
+  metrics: METRICS,
+  metric_default: "pairs",
+  note: "5 items; each judge scored every draft once per item. Rank ranges count the judges whose 95% range clears this one's. Ties count as not right.",
+  data: { rows: JUDGES.map(([id, label]) => ({ id, label, by_metric: BY_METRIC[id], ref: `step:${id}` })) },
+};
+
+/** The six judges compared pairwise, by family. */
+const PANEL = ["claude-opus-4-8-medium", "claude-sonnet-5-5-medium", "claude-opus-5-5-medium", "gpt-5.6-sol", "gemini-4-neon-medium", "swe-2-medium"];
+const KAPPA = [
+  [null, 0.82, 0.79, 0.71, 0.66, 0.58],
+  [0.82, null, 0.84, 0.74, 0.69, 0.61],
+  [0.79, 0.84, null, 0.73, 0.7, 0.6],
+  [0.71, 0.74, 0.73, null, 0.77, 0.68],
+  [0.66, 0.69, 0.7, 0.77, null, 0.65],
+  [0.58, 0.61, 0.6, 0.68, 0.65, null],
+];
+
+export const agreement: HeatmapView = {
+  ditto_view: 2,
+  kind: "heatmap",
+  title: "How often the judges agree, pair by pair",
+  summary: "The Claude judges agree most with each other (κ 0.79 to 0.84); swe-2-medium agrees least with everyone, most with gpt-5.6-sol (0.68).",
+  metric: { label: "weighted kappa", better: "higher", min: 0, max: 1, decimals: 2 },
+  note: "Weighted kappa on the 25 drafts both judges scored. Kappa falls when most scores are the same, so exact agreement is in each cell's details.",
+  data: {
+    mode: "matrix",
+    row_label: "Judge",
+    rows: PANEL,
+    columns: PANEL,
+    cells: KAPPA.map((row) => row.map((kappa) => (kappa === null ? null : { value: kappa, n: 25, extra: { "exact agreement": Math.round((kappa * 0.7 + 0.28) * 100) / 100, "within one point": Math.min(1, Math.round((kappa * 0.3 + 0.72) * 100) / 100) } }))),
+  },
+};
+
+/** Per-item scores for two more judges, rung by rung. */
+const MORE_ITEMS: Record<string, number[][]> = {
+  j_gpt56: [
+    [5, 5, 3, 1, 1],
+    [5, 5, 3, 2, 1],
+    [5, 5, 4, 1, 1],
+    [5, 5, 3, 2, 1],
+    [5, 5, 2, 1, 1],
+  ],
+  j_son55_med: [
+    [5, 5, 4, 1, 1],
+    [5, 5, 3, 2, 1],
+    [5, 5, 4, 1, 1],
+    [5, 5, 3, 2, 1],
+    [5, 5, 4, 1, 1],
+  ],
+};
+const STRIP_JUDGES: [string, string][] = [
+  ["j_opus48_med", "claude-opus-4-8-medium"],
+  ["j_son55_med", "claude-sonnet-5-5-medium"],
+  ["j_gpt56", "gpt-5.6-sol"],
+  ["j_swe2", "swe-2-medium"],
+];
+
+export const strips: DistView = {
+  ditto_view: 2,
+  kind: "dist",
+  title: "Every score each judge gave, rung by rung",
+  summary: "opus-4-8-medium scores every partial draft 3 or 4 and every plausible one 1 or 2; swe-2-medium gives both rungs 2 and 3, so they overlap.",
+  metric: { label: "closeness", min: 1, max: 5 },
+  data: {
+    mode: "points",
+    facet_label: "judge",
+    rows: STRIP_JUDGES.flatMap(([id, label]) => RUNGS.map((rung, r) => ({ id: rung, label: rung, facet: label, values: ITEMS.map((_, i) => (ITEM_SCORES[id] ?? MORE_ITEMS[id])[i][r]) }))),
+  },
+};
+
+const OFFSETS = [-0.6, -0.2, 0, 0.2, 0.6];
+export const counts: DistView = {
+  ditto_view: 2,
+  kind: "dist",
+  title: "Scores per rung, all 20 judges",
+  summary: "Verbatim and paraphrase drafts get 5 almost every time; partial drafts spread from 2 to 4, the widest of the rungs.",
+  metric: { label: "closeness" },
+  data: {
+    levels: [1, 2, 3, 4, 5],
+    rows: RUNGS.map((rung, r) => ({ id: rung, label: rung, values: JUDGES.flatMap(([, , , means]) => OFFSETS.map((offset) => Math.min(5, Math.max(1, Math.round(means[r] + offset))))) })),
+  },
+};
+
+/** A fixed pseudo-random sequence, so the gallery draws the same every time. */
+const noise = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+export const latency: DistView = {
+  ditto_view: 2,
+  kind: "dist",
+  title: "Seconds per score, by judge family",
+  summary: "swe-2 and gemini judges answer in about 4 seconds; opus judges take about 11, with a long tail past 20.",
+  metric: { label: "seconds per score", unit: "s", min: 0 },
+  data: {
+    rows: (
+      [
+        ["opus", "opus", 11, 4],
+        ["sonnet", "sonnet", 8, 3],
+        ["gpt", "gpt-5.6", 6, 2.5],
+        ["gemini", "gemini-4", 4.2, 1.5],
+        ["swe", "swe-2", 3.8, 1.2],
+      ] as const
+    ).map(([id, label, center, spread], i) => {
+      const next = noise(i + 7);
+      return { id, label, values: Array.from({ length: 60 }, (_, k) => Math.round(Math.max(0.8, center + spread * (next() + next()) + (k % 17 === 0 ? spread * 3 : 0)) * 10) / 10) };
+    }),
+  },
+};
+
+/** Cost per item and pairs in order per model and thinking level; a model's levels share a group, low to high. */
+const SWEEP: [id: string, label: string, group: string, cost: number, pairs: number][] = [
+  ["j_opus48_low", "opus-4-8 low", "claude-opus-4-8", 0.021, 0.76],
+  ["j_opus48_med", "opus-4-8 medium", "claude-opus-4-8", 0.031, 0.8],
+  ["j_opus48_high", "opus-4-8 high", "claude-opus-4-8", 0.052, 0.82],
+  ["j_son55_low", "sonnet-5-5 low", "claude-sonnet-5-5", 0.009, 0.81],
+  ["j_son55_med", "sonnet-5-5 medium", "claude-sonnet-5-5", 0.014, 0.8],
+  ["j_son55_high", "sonnet-5-5 high", "claude-sonnet-5-5", 0.024, 0.86],
+  ["j_gpt56_low", "gpt-5.6-sol low", "gpt-5.6-sol", 0.006, 0.83],
+  ["j_gpt56", "gpt-5.6-sol medium", "gpt-5.6-sol", 0.011, 0.89],
+  ["j_gpt56_high", "gpt-5.6-sol high", "gpt-5.6-sol", 0.019, 0.88],
+  ["j_swe2_low", "swe-2 low", "swe-2", 0.002, 0.84],
+  ["j_swe2", "swe-2 medium", "swe-2", 0.004, 0.91],
+  ["j_swe2_high", "swe-2 high", "swe-2", 0.008, 0.89],
+  ["j_gem4_med", "gemini-4-neon medium", "gemini-4-neon", 0.007, 0.87],
+  ["j_gem4_high", "gemini-4-neon high", "gemini-4-neon", 0.013, 0.85],
+  ["j_gpt56_mini", "gpt-5.6-mini", "gpt-5.6-mini", 0.0025, 0.86],
+  ["j_gem4_flash", "gemini-4-flash", "gemini-4-flash", 0.0012, 0.83],
+  ["j_haiku5", "haiku-5 medium", "claude-haiku-5", 0.003, 0.84],
+];
+
+export const frontier: ScatterView = {
+  ditto_view: 2,
+  kind: "scatter",
+  title: "Cost against quality, per model and thinking level",
+  summary: "Four judges are on the frontier, from gemini-4-flash to swe-2 medium; past $0.004 an item, no judge orders more pairs right. More thinking helps swe-2 and gpt-5.6-sol only up to medium.",
+  note: "Cost per item scored, at list prices. Ranges: 95% from resampling the 5 items; a point within its range of the frontier may be on it.",
+  data: {
+    x: { label: "cost per item", unit: "USD", scale: "log", better: "lower" },
+    y: { label: "rung pairs ordered right", better: "higher", min: 0.7, max: 1 },
+    frontier: true,
+    labels: "frontier",
+    connect: "group",
+    points: SWEEP.map(([id, label, group, cost, pairs]) => ({ id, label, group, x: cost, y: pairs, y_lo: Math.round((pairs - 0.04) * 100) / 100, y_hi: Math.min(1, Math.round((pairs + 0.04) * 100) / 100), ref: `step:${id}` })),
+  },
+};
+
+export const bump: BumpView = {
+  ditto_view: 2,
+  kind: "bump",
+  title: "Each judge's rank under the two metrics",
+  summary: "The two metrics nearly reverse the order: swe-2-medium drops from first to 16th, opus-4-8-medium climbs from last to first.",
+  data: {
+    columns: ["Rung pairs ordered right", "How clearly it separates rungs"],
+    better: ["higher", "higher"],
+    rows: JUDGES.map(([id, label, pairs, means]) => ({ id, label, values: [pairs, gap(means)] })),
+  },
+};
+
 export const experiment: ExperimentView = {
-  ditto_view: 1,
+  ditto_view: 2,
   kind: "experiment",
   title: "Which judge orders the quality ladder best",
   summary: "swe-2-medium orders the most rung pairs right, but squeezes partial and plausible together; opus-4-8-medium spreads them most and ties often.",
+  metrics: METRICS,
+  metric_default: "pairs",
   data: {
     question: "Which judge model scores PR-review drafts in their known order of quality?",
-    compared: "20 judge models (custom steps), by the share of rung pairs per item scored in the known order",
-    verdict: "swe-2-medium leads gpt-5.6-sol by 0.02, within noise.",
-    leaderboard: { ...ranking, ditto_view: undefined, title: "Leaderboard" },
+    compared: "20 judge models (custom steps), by rung pairs ordered right or by how clearly each separates the rungs",
+    verdict: "swe-2-medium leads gpt-5.6-sol by 0.02 on pairs ordered right, within noise; on separation opus-4-8-medium leads and swe-2-medium is last.",
+    leaderboard: { ...judges, ditto_view: undefined, title: "Leaderboard", metrics: ["pairs", "separation"], metric_default: undefined },
     views: [
-      { ...ladder, ditto_view: undefined },
+      { ...ladder, ditto_view: undefined, metrics: ["pairs", "separation"], data: { ...ladder.data, value_label: undefined, members: ladder.data.members.map(({ value: _, ...member }) => ({ ...member, by_metric: BY_METRIC[member.id] })) } },
+      { ...bump, ditto_view: undefined },
+      { ...agreement, ditto_view: undefined },
       { ...heatmap, ditto_view: undefined },
     ],
   },
@@ -188,6 +400,6 @@ ${JSON.stringify({ ...ranking, data: { rows: ranking.data.rows.slice(0, 5) }, ti
 And per draft:
 
 \`\`\`ditto-view
-{ "ditto_view": 1, "kind": "pie", "title": "Share of ties", "summary": "opus-4-8 ties most often.", "data": {} }
+{ "ditto_view": 2, "kind": "pie", "title": "Share of ties", "summary": "opus-4-8 ties most often.", "data": {} }
 \`\`\`
 `;

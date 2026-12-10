@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { experiment, heatmap, intervals, ladder, ranking, scatter, series, table } from "../../gallery/viz-fixtures";
+import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, scatter, series, strips, table } from "../../gallery/viz-fixtures";
 import { parseViewBlocks } from "./blocks";
 import { AGENT_GUIDE } from "./guide";
 import { MAX_VIEW_BYTES, validateView, type Problem } from "./spec";
@@ -9,11 +9,11 @@ const codes = (input: unknown) => {
   return result.ok ? [] : result.problems.map((p: Problem) => `${p.code} ${p.path}`);
 };
 
-const base = { ditto_view: 1, kind: "ranking", title: "T", summary: "S.", data: { rows: [{ id: "a", label: "A", value: 1 }] } };
+const base = { ditto_view: 2, kind: "ranking", title: "T", summary: "S.", data: { rows: [{ id: "a", label: "A", value: 1 }] } };
 
 describe("validateView", () => {
   it("accepts every gallery fixture, as objects and as text", () => {
-    for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, experiment]) {
+    for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment]) {
       expect(codes(view)).toEqual([]);
       expect(validateView(JSON.stringify(view))).toMatchObject({ ok: true, view: { kind: view.kind } });
     }
@@ -21,7 +21,7 @@ describe("validateView", () => {
 
   it("accepts every example in AGENT_GUIDE", () => {
     const examples = [...AGENT_GUIDE.matchAll(/```json\n(.*)\n```/g)].map((m) => m[1]);
-    expect(examples).toHaveLength(7);
+    expect(examples).toHaveLength(12);
     for (const example of examples) expect(codes(example)).toEqual([]);
   });
 
@@ -30,7 +30,7 @@ describe("validateView", () => {
   });
 
   it("rejects an unknown version, text that isn't JSON, and JSON that isn't an object", () => {
-    expect(codes({ ...base, ditto_view: 2 })).toEqual(["unknown_version /ditto_view"]);
+    expect(codes({ ...base, ditto_view: 3 })).toEqual(["unknown_version /ditto_view"]);
     expect(codes('{"ditto_view": 1,')).toEqual(["not_json "]);
     expect(codes("[1, 2]")).toEqual(["not_object "]);
   });
@@ -73,6 +73,49 @@ describe("validateView", () => {
       "missing /data/views/0/data/rows/0/label",
       "missing /data/views/0/data/rows/0/value",
     ]);
+  });
+
+  it("reads ditto_view 1 as 2", () => {
+    expect(validateView({ ...base, ditto_view: 1 })).toMatchObject({ ok: true, view: { ditto_view: 2 } });
+  });
+
+  it("checks metrics: by_metric with metrics, ids that exist, a default among them, and a target for better target", () => {
+    const pairs = { id: "pairs", label: "pairs", better: "higher" };
+    const multi = { ...base, metrics: [pairs, { id: "bias", label: "bias", better: "target", target: 0 }], metric_default: "pairs", data: { rows: [{ id: "a", label: "A", by_metric: { pairs: { value: 0.9, lo: 0.8, hi: 0.95, rank_range: [1, 3], count: "41/45" }, bias: null } }] } };
+    expect(codes(multi)).toEqual([]);
+    expect(codes({ ...multi, data: { rows: [{ id: "a", label: "A", value: 1 }] } })).toEqual(["missing /data/rows/0/by_metric"]);
+    expect(codes({ ...multi, data: { rows: [{ id: "a", label: "A", by_metric: { cost: 1 } }] } })).toEqual(["bad_value /data/rows/0/by_metric/cost"]);
+    expect(codes({ ...multi, metric_default: "cost" })).toEqual(["bad_value /metric_default"]);
+    expect(codes({ ...multi, metrics: [pairs, { id: "bias", label: "bias", better: "target" }] })).toEqual(["missing /metrics/1/target"]);
+    expect(codes({ ...multi, metrics: [pairs, pairs] })).toEqual(["duplicate_id /metrics/1/id", "bad_value /data/rows/0/by_metric/bias"]);
+    expect(codes({ ...multi, metric: { label: "x" } })).toEqual(["bad_value /metric"]);
+    expect(codes({ ...multi, data: { rows: [{ id: "a", label: "A", by_metric: { pairs: { value: 1, rank_range: [4, 2] } } }] } })).toEqual(["bad_range /data/rows/0/by_metric/pairs/rank_range"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, by_metric: { pairs: 1 } }] } })).toEqual(["bad_value /data/rows/0/by_metric"]);
+    expect(codes({ ...table, metrics: [pairs] })).toContain("bad_value /metrics");
+  });
+
+  it("lets an experiment's children name its metrics by id, and only its metrics", () => {
+    expect(codes({ ...judges, metrics: ["pairs"] })).toContain("bad_value /metrics");
+    const leaderboard = experiment.data.leaderboard!;
+    expect(codes({ ...experiment, data: { ...experiment.data, leaderboard: { ...leaderboard, metrics: ["pairs", "cost"] } } })).toContain("bad_value /data/leaderboard/metrics/1");
+  });
+
+  it("allows one id per facet, and the same id in two facets", () => {
+    expect(codes(strips)).toEqual([]);
+    const rows = [{ id: "a", label: "A", values: [1] }, { id: "a", label: "A", values: [2] }];
+    expect(codes({ ...strips, data: { rows } })).toEqual(["duplicate_id /data/rows/1/id"]);
+  });
+
+  it("checks the new kinds' meaning: levels, bump lengths, log axes, the frontier's directions, and a matrix", () => {
+    expect(codes({ ...counts, data: { ...counts.data, rows: [{ id: "a", label: "A", values: [1, 6] }] } })).toEqual(["bad_value /data/rows/0/values/1"]);
+    expect(codes({ ...bump, data: { ...bump.data, rows: [{ id: "a", label: "A", values: [1] }] } })).toEqual(["bad_shape /data/rows/0/values"]);
+    expect(codes({ ...bump, data: { ...bump.data, better: ["higher"] } })).toEqual(["bad_shape /data/better"]);
+    expect(codes({ ...frontier, data: { ...frontier.data, points: [{ id: "a", x: 0, y: 0.8 }] } })).toEqual(["bad_value /data/x"]);
+    expect(codes({ ...frontier, data: { ...frontier.data, y: { label: "y" } } })).toEqual(["missing /data/y/better"]);
+    expect(codes({ ...agreement, data: { ...agreement.data, cells: agreement.data.cells.map((row, i) => row.map((cell, j) => (i === 1 && j === 0 ? 0.1 : cell))) } })).toEqual(["bad_value /data/cells/1/0"]);
+    expect(codes({ ...agreement, data: { ...agreement.data, columns: [...agreement.data.columns].reverse() } })).toEqual(["bad_shape /data/columns"]);
+    expect(codes({ ...agreement, metric: { label: "kappa" } })).toEqual(["missing /metric"]);
+    expect(codes({ ...agreement, data: { ...agreement.data, mode: undefined, symmetric: true } })).toEqual([]);
   });
 });
 

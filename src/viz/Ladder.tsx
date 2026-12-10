@@ -1,8 +1,8 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { axisFor, formatNumber, scale, seriesColor, spreadApart, toneWord } from "./common";
-import { DataTable, Frame, PickButton, type TableModel, type ViewContext } from "./Frame";
+import { createMemo, For, Show } from "solid-js";
+import { axisFor, cellParts, formatNumber, rankText, scale, seriesColor, sortByMetric, spreadApart, toneWord } from "./common";
+import { DataTable, Frame, Pickers, PickButton, useMetric, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
-import type { LadderMember, LadderView } from "./spec";
+import type { LadderMember, LadderView, MetricValue } from "./spec";
 
 const MIN_HEIGHT = 300;
 const LEFT = 44;
@@ -46,10 +46,27 @@ const flipWords = (flips: Flip[]) => (flips.length ? `out of order: ${flips.map(
  * line per member in its color and marker shape, numbered at its end. A lower rung scored above a
  * higher one is "out of order", in orange words in the legend and the details. The legend's
  * buttons pick a member: its line comes to the front with its values, and its per-item values, if
- * it has them, show under the chart.
+ * it has them, show under the chart. With `metrics`, the legend lists the members sorted by the
+ * picked metric, best first or worst first; each keeps its color and number. Picking a member
+ * highlights it in every view the figure draws.
  */
 export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
-  const [picked, setPicked] = createSignal<string | null>(null);
+  const m = useMetric(
+    () => props.view,
+    () => props.ctx,
+  );
+  const multi = () => m.defs().length > 0;
+  const picked = () => props.view.data.members.find((member) => props.ctx.choice.highlight().includes(member.id))?.id ?? null;
+  const setPicked = (id: string | null) => props.ctx.choice.setHighlight(id === null ? [] : [id]);
+  /** A member's score: on the picked metric, or its `value`. */
+  const score = (member: LadderMember): MetricValue => (multi() ? cellParts(member.by_metric?.[m.active()!.id]) : { value: member.value ?? null, tone: member.tone, words: member.words });
+  const scoreLabel = () => (multi() ? m.active()!.label : (props.view.data.value_label ?? "value"));
+  /** The legend's order: by the picked metric with metrics, else as given; index is the member's color and number. */
+  const listed = createMemo(() => {
+    const indexed = props.view.data.members.map((member, index) => ({ member, index }));
+    if (!multi()) return indexed.map((entry) => ({ ...entry, rank: null as number | null }));
+    return sortByMetric(indexed, (entry) => score(entry.member).value, m.active(), props.ctx.choice.order()).map(({ item, rank }) => ({ ...item, rank: m.active()?.better ? rank : null }));
+  });
   const rungs = createMemo(() => rungsOf(props.view.data.order));
   const members = () => props.view.data.members;
   const flips = createMemo(() => new Map(members().map((member) => [member.id, flipsOf(member.values, rungs())])));
@@ -75,12 +92,16 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
     props.view.data.order
       .map((entry) => (Array.isArray(entry) ? entry : [entry]).map((rung) => `${rungs().find((r) => r.rung === rung)!.place} ${rung}`).join(" = "))
       .join(" · ");
-  const valueText = (member: LadderMember) => (member.value === undefined ? undefined : formatNumber(member.value));
+  const valueText = (member: LadderMember) => {
+    const c = score(member);
+    return c.value === null ? (multi() ? "—" : undefined) : formatNumber(c.value, multi() ? m.active()!.decimals : undefined);
+  };
   // The member's values in words, after its name.
   const facts = (member: LadderMember) => {
     const values = rungs().map((rung) => `${rung.rung} ${formatNumber(member.values[rung.rung])}`).join(", ");
-    const value = member.value === undefined ? "" : `${props.view.data.value_label ?? "value"} ${formatNumber(member.value)}; `;
-    const tone = toneWord(member.tone, member.words);
+    const c = score(member);
+    const value = c.value === null && !multi() ? "" : `${scoreLabel()} ${formatNumber(c.value)}${c.count ? ` (${c.count})` : ""}; `;
+    const tone = toneWord(c.tone, c.words);
     return `${value}${values}; ${flipWords(flips().get(member.id) ?? [])}${tone ? `; ${tone}` : ""}`;
   };
   const pickedMember = () => {
@@ -95,15 +116,20 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
     columns: [
       { label: "Member" },
       ...rungs().map((rung) => ({ label: `${rung.place} ${rung.rung}`, numeric: true })),
-      ...(members().some((member) => member.value !== undefined) ? [{ label: props.view.data.value_label ?? "Value", numeric: true }] : []),
+      ...(multi() ? [{ label: "Rank", numeric: true }] : []),
+      ...(multi() || members().some((member) => member.value !== undefined) ? [{ label: multi() ? scoreLabel() : (props.view.data.value_label ?? "Value"), numeric: true }] : []),
+      ...m.defs().filter((def) => def.id !== m.active()?.id).map((def) => ({ label: def.label, numeric: true })),
       { label: "Order" },
     ],
-    rows: members().map((member, index) => {
+    rows: listed().map(({ member, index, rank }) => {
       const memberFlips = flips().get(member.id) ?? [];
+      const c = score(member);
       return [
-        { text: `${index + 1}. ${member.label}`, tone: member.tone, words: member.words },
+        { text: `${index + 1}. ${member.label}`, tone: c.tone, words: c.words },
         ...rungs().map((rung) => ({ text: formatNumber(member.values[rung.rung], metric()?.decimals), numeric: true })),
-        ...(members().some((m) => m.value !== undefined) ? [{ text: formatNumber(member.value), numeric: true }] : []),
+        ...(multi() ? [{ text: rankText(rank, c.rank_range), numeric: true }] : []),
+        ...(multi() || members().some((other) => other.value !== undefined) ? [{ text: formatNumber(c.value, multi() ? m.active()!.decimals : undefined), numeric: true }] : []),
+        ...m.defs().filter((def) => def.id !== m.active()?.id).map((def) => ({ text: formatNumber(cellParts(member.by_metric?.[def.id]).value, def.decimals), numeric: true })),
         memberFlips.length ? { text: "", tone: "warn" as const, words: flipWords(memberFlips) } : { text: "in order" },
       ];
     }),
@@ -114,6 +140,9 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
       ctx={props.ctx}
       table={table}
       hint="Pick a member in the list for its values."
+      summary={m.summary()}
+      summaryNote={m.summaryNote()}
+      controls={props.ctx.parentMetrics ? undefined : <Pickers metrics={m.defs()} active={m.active()} sortable={multi()} ctx={props.ctx} label={props.view.title} />}
       top={<p class="dt-order">Known order: {order()}</p>}
       picked={pickedMember() !== null}
       details={
@@ -184,16 +213,18 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
         label="Members"
         picked={picked()}
         onPick={setPicked}
-        items={members().map((member, index) => {
+        items={listed().map(({ member, index, rank }) => {
           const memberFlips = flips().get(member.id) ?? [];
+          const c = score(member);
+          const rankWords = multi() && (rank !== null || c.rank_range) ? `rank ${rankText(rank, c.rank_range)} by ${scoreLabel()}, ` : "";
           return {
             id: member.id,
             index,
             label: member.label,
             value: valueText(member),
-            tone: memberFlips.length ? "warn" : member.tone,
-            words: memberFlips.length ? "out of order" : member.words,
-            aria: `${index + 1}. ${member.label}: ${facts(member)}`,
+            tone: memberFlips.length ? "warn" : c.tone,
+            words: memberFlips.length ? "out of order" : c.words,
+            aria: `${index + 1}. ${member.label}: ${rankWords}${facts(member)}`,
           };
         })}
       />

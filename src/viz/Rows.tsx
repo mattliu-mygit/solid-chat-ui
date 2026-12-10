@@ -1,84 +1,130 @@
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { axisFor, formatNumber, ranks, scale, seriesColor, shapeOf, shapePath, toneWord, withUnit } from "./common";
-import { Frame, PickButton, ToneWord, type TableModel, type ViewContext } from "./Frame";
-import type { IntervalsView, RankingView, ValueRow } from "./spec";
+import { createMemo, For, Show } from "solid-js";
+import { cellParts, formatNumber, place, rankText, scaleAxis, seriesColor, shapeOf, shapePath, sortByMetric, toneWord, withUnit } from "./common";
+import { Frame, Pickers, PickButton, ToneWord, useMetric, type CellModel, type TableModel, type ViewContext } from "./Frame";
+import type { IntervalsView, Metric, MetricValue, RankingView, ValueRow } from "./spec";
 
 const percent = (value: number) => `${Math.min(100, Math.max(0, value)).toFixed(2)}%`;
 
 /** A small marker drawn at a percentage across a row's track. */
-function Marker(props: { at: string; index: number; size?: number }) {
+function Marker(props: { at: string; index: number; size?: number; muted?: boolean }) {
   return (
-    <svg x={props.at} y="50%" overflow="visible" class="dt-marker">
+    <svg x={props.at} y="50%" overflow="visible" class={{ "dt-marker": true, "dt-muted": props.muted }}>
       <path d={shapePath(shapeOf(props.index), 0, 0, props.size ?? 5)} fill={seriesColor(props.index)} />
     </svg>
   );
 }
 
+interface Entry {
+  row: ValueRow;
+  /** The rank counted from the best, the place in the given order (intervals), or null: not measured, or no direction. */
+  rank: number | null;
+}
+
 /**
  * ranking and intervals: one row per thing, each a button with its rank (ranking) or place, its
  * label, its value as a mark on a shared axis with its range, the value in words, and its tone word.
- * ranking sorts best first by metric.better (higher unless it says lower); intervals keeps the
- * given order and draws the reference as a dashed line. A click or Enter picks a row and writes its
- * values under the chart.
+ * ranking sorts best first by the metric's direction (highest first without one), and the order
+ * button turns it worst first; rank 1 stays the best. intervals keeps the given order and draws the
+ * reference as a dashed line. With `metrics`, the reader picks the metric, and the axis, the ranks,
+ * the words, and the table follow it. Rows with a facet draw in one panel per facet on the same
+ * axis. A click or Enter highlights a row, writes its values under the chart, and highlights the
+ * same id in every other view the figure draws.
  */
 export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContext }) {
-  const [picked, setPicked] = createSignal<string | null>(null);
+  const m = useMetric(
+    () => props.view,
+    () => props.ctx,
+  );
+  const ranking = () => props.view.kind === "ranking";
+  const multi = () => m.defs().length > 0;
+  /** The metric the chart shows: the picked one, or the view's single metric. */
+  const metric = (): Metric | undefined => m.active() ?? props.view.metric;
   const reference = () => (props.view.kind === "intervals" ? props.view.data.reference : undefined);
-  const rows = createMemo(() => {
-    const list = [...props.view.data.rows];
-    if (props.view.kind === "ranking") list.sort((a, b) => (props.view.metric?.better === "lower" ? a.value - b.value : b.value - a.value));
-    return list;
+  const cell = (row: ValueRow): MetricValue =>
+    multi() ? cellParts(row.by_metric?.[m.active()!.id]) : { value: row.value ?? null, lo: row.lo, hi: row.hi, n: row.n, count: row.count, rank_range: row.rank_range, tone: row.tone, words: row.words };
+  /** With metrics, a metric with no good direction has no tones: its words show in gray. */
+  const toned = (c: MetricValue) => (multi() && !metric()?.better ? { tone: "neutral" as const, words: toneWord(c.tone, c.words) || undefined } : { tone: c.tone, words: c.words });
+  const entries = createMemo((): Entry[] => {
+    const rows = props.view.data.rows;
+    if (!ranking()) return rows.map((row, index) => ({ row, rank: index + 1 }));
+    // A metric picked from several ranks only with a direction; a single metric ranks as it always has.
+    const ranked = !multi() || metric()?.better !== undefined;
+    return sortByMetric(rows, (row) => cell(row).value, metric(), props.ctx.choice.order()).map(({ item, rank }) => ({ row: item, rank: ranked ? rank : null }));
   });
-  const places = createMemo(() => (props.view.kind === "ranking" ? ranks(rows().map((row) => row.value)) : rows().map((_, index) => index + 1)));
+  const facets = createMemo(() => {
+    const names = [...new Set(entries().map((entry) => entry.row.facet))];
+    return names.length === 1 && names[0] === undefined ? [{ name: undefined, entries: entries() }] : names.map((name) => ({ name: name ?? "Other", entries: entries().filter((entry) => entry.row.facet === name) }));
+  });
   const groups = createMemo(() => [...new Set(props.view.data.rows.flatMap((row) => (row.group ? [row.group] : [])))]);
   const groupIndex = (row: ValueRow) => (row.group ? groups().indexOf(row.group) : 0);
   const axis = createMemo(() => {
-    const values = props.view.data.rows.flatMap((row) => [row.value, row.lo ?? row.value, row.hi ?? row.value]);
-    return axisFor([...values, ...(reference() ? [reference()!.value] : [])], props.view.metric ?? {});
+    const values = props.view.data.rows.flatMap((row) => {
+      const c = cell(row);
+      return c.value === null ? [] : [c.value, c.lo ?? c.value, c.hi ?? c.value];
+    });
+    return scaleAxis([...values, ...(reference() ? [reference()!.value] : [])], metric() ?? {});
   });
-  const x = (value: number) => percent(scale(axis().min, axis().max, 0, 100)(value));
-  const metric = () => props.view.metric;
-  const placeWord = (index: number) => (props.view.kind === "ranking" ? `Rank ${places()[index]}` : `${places()[index]}`);
+  const x = (value: number) => percent(place(axis(), 0, 100)(value));
+  const decimals = () => metric()?.decimals;
+  const placeWord = (entry: Entry) => (ranking() ? (entry.rank === null && !cell(entry.row).rank_range ? "Unranked" : `Rank ${rankText(entry.rank, cell(entry.row).rank_range)}`) : `${entry.rank}`);
   const words = (row: ValueRow) => {
-    const parts = [`${withUnit(row.value, metric())}${metric() ? ` ${metric()!.label}` : ""}`];
-    if (row.lo !== undefined && row.hi !== undefined) parts.push(`range ${formatNumber(row.lo, metric()?.decimals)} to ${formatNumber(row.hi, metric()?.decimals)}`);
-    if (row.n !== undefined) parts.push(`n ${row.n}`);
+    const c = cell(row);
+    const label = metric() ? ` ${metric()!.label}` : "";
+    const parts = [c.value === null ? `not measured${label}` : `${withUnit(c.value, metric())}${label}${c.count ? ` (${c.count})` : ""}`];
+    if (c.lo !== undefined && c.hi !== undefined) parts.push(`range ${formatNumber(c.lo, decimals())} to ${formatNumber(c.hi, decimals())}`);
+    if (c.n !== undefined) parts.push(`n ${c.n}`);
     if (row.group) parts.push(`group ${row.group}`);
-    const tone = toneWord(row.tone, row.words);
+    if (row.facet) parts.push(`${props.view.data.facet_label ?? "facet"} ${row.facet}`);
+    const tone = toneWord(c.tone, c.words);
     if (tone) parts.push(tone);
     return parts.join(", ");
   };
-  const pickedRow = () => {
-    const index = rows().findIndex((row) => row.id === picked());
-    return index < 0 ? null : { row: rows()[index], index };
-  };
+  const on = (row: ValueRow) => props.ctx.choice.highlight().includes(row.id);
+  const anyOn = () => props.view.data.rows.some(on);
+  const toggle = (row: ValueRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
+  const picked = () => entries().find((entry) => on(entry.row)) ?? null;
   const table = (): TableModel => {
-    const list = rows();
-    const has = (key: keyof ValueRow) => list.some((row) => row[key] !== undefined);
-    const extras = [...new Set(list.flatMap((row) => Object.keys(row.extra ?? {})))];
-    const decimals = metric()?.decimals;
+    const list = entries();
+    const cells = list.map((entry) => cell(entry.row));
+    const has = (key: keyof MetricValue) => cells.some((c) => c[key] !== undefined);
+    const extras = [...new Set(list.flatMap((entry) => Object.keys(entry.row.extra ?? {})))];
+    const others = m.defs().filter((def) => def.id !== m.active()?.id);
+    const faceted = list.some((entry) => entry.row.facet !== undefined);
+    const valueCell = (c: MetricValue, d?: number): CellModel => ({ text: formatNumber(c.value, d), ...toned(c), numeric: true });
     return {
       columns: [
         { label: "Name" },
-        ...(props.view.kind === "ranking" ? [{ label: "Rank", numeric: true }] : []),
+        ...(ranking() ? [{ label: "Rank", numeric: true }] : []),
         { label: metric() ? metric()!.label + (metric()!.unit ? ` (${metric()!.unit})` : "") : "Value", numeric: true },
+        ...(has("count") ? [{ label: "Count", numeric: true }] : []),
         ...(has("lo") ? [{ label: "Low", numeric: true }, { label: "High", numeric: true }] : []),
         ...(has("n") ? [{ label: "n", numeric: true }] : []),
-        ...(has("group") ? [{ label: "Group" }] : []),
+        ...others.map((def) => ({ label: def.label + (def.unit ? ` (${def.unit})` : ""), numeric: true })),
+        ...(faceted ? [{ label: props.view.data.facet_label ?? "Facet" }] : []),
+        ...(groups().length ? [{ label: "Group" }] : []),
         ...extras.map((label) => ({ label, numeric: true })),
       ],
-      rows: list.map((row, index) => [
-        { text: row.label },
-        ...(props.view.kind === "ranking" ? [{ text: String(places()[index]), numeric: true }] : []),
-        { text: formatNumber(row.value, decimals), tone: row.tone, words: row.words, numeric: true },
-        ...(has("lo") ? [{ text: formatNumber(row.lo, decimals), numeric: true }, { text: formatNumber(row.hi, decimals), numeric: true }] : []),
-        ...(has("n") ? [{ text: formatNumber(row.n), numeric: true }] : []),
-        ...(has("group") ? [{ text: row.group ?? "" }] : []),
-        ...extras.map((key) => {
-          const value = row.extra?.[key];
-          return { text: typeof value === "string" ? value : formatNumber(value), numeric: true };
-        }),
-      ]),
+      rows: list.map((entry, index) => {
+        const c = cells[index];
+        return [
+          { text: entry.row.label },
+          ...(ranking() ? [{ text: rankText(entry.rank, c.rank_range), numeric: true }] : []),
+          valueCell(c, decimals()),
+          ...(has("count") ? [{ text: c.count ?? "", numeric: true }] : []),
+          ...(has("lo") ? [{ text: formatNumber(c.lo, decimals()), numeric: true }, { text: formatNumber(c.hi, decimals()), numeric: true }] : []),
+          ...(has("n") ? [{ text: formatNumber(c.n), numeric: true }] : []),
+          ...others.map((def) => {
+            const other = cellParts(entry.row.by_metric?.[def.id]);
+            return { text: formatNumber(other.value, def.decimals), numeric: true, ...(def.better ? { tone: other.tone, words: other.words } : { tone: "neutral" as const, words: toneWord(other.tone, other.words) || undefined }) };
+          }),
+          ...(faceted ? [{ text: entry.row.facet ?? "" }] : []),
+          ...(groups().length ? [{ text: entry.row.group ?? "" }] : []),
+          ...extras.map((key) => {
+            const value = entry.row.extra?.[key];
+            return { text: typeof value === "string" ? value : formatNumber(value), numeric: true };
+          }),
+        ];
+      }),
     };
   };
   return (
@@ -86,6 +132,10 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
       view={props.view}
       ctx={props.ctx}
       table={table}
+      metric={metric()}
+      summary={m.summary()}
+      summaryNote={m.summaryNote()}
+      controls={props.ctx.parentMetrics ? undefined : <Pickers metrics={m.defs()} active={m.active() ?? (metric() ? { id: "", ...metric()! } : undefined)} sortable={ranking()} ctx={props.ctx} label={props.view.title} />}
       hint="Click a row, or focus it and press Enter, for its values."
       top={
         <Show when={groups().length > 1}>
@@ -103,13 +153,13 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
           </ul>
         </Show>
       }
-      picked={pickedRow() !== null}
+      picked={picked() !== null}
       details={
-        <Show when={pickedRow()}>
+        <Show when={picked()}>
           {(found) => (
             <p>
               <strong>
-                {placeWord(found().index)}. {found().row.label}
+                {placeWord(found())}. {found().row.label}
               </strong>
               : {words(found().row)}
               <For each={Object.entries(found().row.extra ?? {})}>{([key, value]) => <>, {key} {typeof value === "string" ? value : formatNumber(value)}</>}</For>
@@ -134,39 +184,55 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
           </svg>
           <span />
         </div>
-        <ol class="dt-rows-list">
-          <For each={rows()}>
-            {(row, index) => (
-              <li>
-                <button
-                  type="button"
-                  class="dt-rowgrid dt-row"
-                  aria-pressed={picked() === row.id ? "true" : "false"}
-                  aria-label={`${placeWord(index())}. ${row.label}: ${words(row)}`}
-                  onClick={() => setPicked(picked() === row.id ? null : row.id)}
-                >
-                  <span class="dt-rank">{places()[index()]}</span>
-                  <span class="dt-label">{row.label}</span>
-                  <svg class="dt-track" overflow="visible" aria-hidden="true">
-                    <For each={axis().ticks}>{(tick) => <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1="0" y2="100%" />}</For>
-                    <Show when={reference()}>{(ref) => <line class="dt-reference" x1={x(ref().value)} x2={x(ref().value)} y1="0" y2="100%" />}</Show>
-                    <Show when={row.lo !== undefined && row.hi !== undefined}>
-                      <line class="dt-range" x1={x(row.lo!)} x2={x(row.hi!)} y1="50%" y2="50%" stroke={seriesColor(groupIndex(row))} />
-                    </Show>
-                    <Marker at={x(row.value)} index={groupIndex(row)} size={picked() === row.id ? 7 : 5} />
-                  </svg>
-                  <span class="dt-value">
-                    {formatNumber(row.value, metric()?.decimals)} <ToneWord tone={row.tone} words={row.words} />
-                  </span>
-                </button>
-              </li>
-            )}
-          </For>
-        </ol>
+        <For each={facets()}>
+          {(facet) => (
+            <>
+              <Show when={facet.name}>{(name) => <p class="dt-facet-title">{props.view.data.facet_label ? `${props.view.data.facet_label}: ${name()}` : name()}</p>}</Show>
+              <ol class="dt-rows-list" aria-label={facet.name}>
+                <For each={facet.entries}>
+                  {(entry) => {
+                    const c = () => cell(entry.row);
+                    return (
+                      <li>
+                        <button
+                          type="button"
+                          class="dt-rowgrid dt-row"
+                          aria-pressed={on(entry.row) ? "true" : "false"}
+                          aria-label={`${placeWord(entry)}. ${entry.row.label}: ${words(entry.row)}`}
+                          onClick={() => toggle(entry.row)}
+                        >
+                          <span class="dt-rank">{ranking() ? rankText(entry.rank, c().rank_range) : entry.rank}</span>
+                          <span class="dt-label">{entry.row.label}</span>
+                          <svg class="dt-track" overflow="visible" aria-hidden="true">
+                            <For each={axis().ticks}>{(tick) => <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1="0" y2="100%" />}</For>
+                            <Show when={reference()}>{(ref) => <line class="dt-reference" x1={x(ref().value)} x2={x(ref().value)} y1="0" y2="100%" />}</Show>
+                            <Show when={c().value !== null && c().lo !== undefined && c().hi !== undefined}>
+                              <line class={{ "dt-range": true, "dt-muted": anyOn() && !on(entry.row) }} x1={x(c().lo!)} x2={x(c().hi!)} y1="50%" y2="50%" stroke={seriesColor(groupIndex(entry.row))} />
+                            </Show>
+                            <Show when={c().value !== null}>
+                              <Marker at={x(c().value!)} index={groupIndex(entry.row)} size={on(entry.row) ? 7 : 5} muted={anyOn() && !on(entry.row)} />
+                            </Show>
+                          </svg>
+                          <span class="dt-value">
+                            {formatNumber(c().value, decimals())}
+                            <Show when={c().count}>
+                              {(count) => <span class="dt-count"> ({count()})</span>}
+                            </Show>{" "}
+                            <ToneWord tone={toned(c()).tone} words={toned(c()).words} />
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  }}
+                </For>
+              </ol>
+            </>
+          )}
+        </For>
         <Show when={reference()}>
           {(ref) => (
             <p class="dt-axis-note">
-              Dashed line: {ref().label} ({formatNumber(ref().value, metric()?.decimals)}).
+              Dashed line: {ref().label} ({formatNumber(ref().value, decimals())}).
             </p>
           )}
         </Show>
