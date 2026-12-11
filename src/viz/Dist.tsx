@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { formatNumber, place, scaleAxis, toneWord } from "./common";
+import { formatNumber, place, scaleAxis, seriesColor, toneWord } from "./common";
 import { Frame, PickButton, ToneWord, type TableModel, type ViewContext } from "./Frame";
 import type { DistMode, DistRow, DistView } from "./spec";
 
@@ -10,6 +10,9 @@ const RAINCLOUD_MAX = 200;
 const DISCRETE_LEVELS = 10;
 const DOT = 3.2;
 const DOT_STEP = 7.5;
+/** With stack "across": the distance between dots side by side, in pixels, and the row's height. */
+const ACROSS_STEP = 4;
+const ACROSS_HEIGHT = 16;
 /** Values closer than this share of the axis stack as one, in points mode. */
 const STACK_BIN = 1 / 80;
 /** The darkest and lightest count segment, as heat percentages; the text keeps 4.5:1 up to the darkest, as in the heatmap. */
@@ -20,6 +23,9 @@ const DENSITY_STEPS = 60;
 type Drawn = Exclude<DistMode, "auto">;
 
 const measured = (row: DistRow) => row.values.filter((v): v is number => v !== null);
+
+/** A row's measured values with each one's group, if the row has groups. */
+const measuredWithGroups = (row: DistRow) => row.values.flatMap((value, i) => (value === null ? [] : [{ value, group: row.groups?.[i] }]));
 
 /** The value at share q of sorted values, interpolating between neighbours (the usual "type 7" rule). */
 function quantile(sorted: readonly number[], q: number): number {
@@ -72,18 +78,22 @@ const pct = (share: number) => `${(Math.min(1, Math.max(0, share)) * 100).toFixe
  * box: the middle half as a box, the median as a line, whiskers to the ends. raincloud: a half
  * density, a thin box, and every value as a dot. mode "auto" picks one by the data. Rows with a
  * facet draw in one panel per facet; the same id in two facets is the same member, and a click or
- * Enter highlights it in every panel and every view the figure draws.
+ * Enter highlights it in every panel and every view the figure draws. In points mode, rows'
+ * `groups` color each dot by its group with a key above, and stack "across" puts equal values
+ * side by side in group order, so a row stays one dot tall.
  */
 export function Dist(props: { view: DistView; ctx: ViewContext }) {
   const data = () => props.view.data;
   const mode = createMemo(() => distMode(data()));
   const metric = () => props.view.metric;
+  const across = () => data().stack === "across";
   const levels = createMemo(() => data().levels ?? [...new Set(data().rows.flatMap(measured))].sort((a, b) => a - b));
   const axis = createMemo(() => {
     const values = data().rows.flatMap(measured);
     return scaleAxis(data().levels ? [...values, ...data().levels!] : values, metric() ?? {});
   });
-  const x = (value: number) => place(axis(), 0, 1)(value);
+  // With stack "across", the axis ends sit 10% in, so a cluster of dots at either end stays on the track.
+  const x = (value: number) => (across() ? place(axis(), 0.1, 0.9) : place(axis(), 0, 1))(value);
   const facets = createMemo(() => {
     const names = [...new Set(data().rows.map((row) => row.facet))];
     return names.length === 1 && names[0] === undefined ? [{ name: undefined, rows: data().rows }] : names.map((name) => ({ name: name ?? "Other", rows: data().rows.filter((row) => row.facet === name) }));
@@ -92,6 +102,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
   const anyOn = () => data().rows.some(on);
   const toggle = (row: DistRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
   const picked = () => data().rows.find(on) ?? null;
+  /** The groups the rows' values belong to, in the order they first appear; each one's index is its color. */
+  const groups = createMemo(() => [...new Set(data().rows.flatMap((row) => row.groups ?? []))]);
   const counts = (row: DistRow) => levels().map((level) => ({ level, count: measured(row).filter((v) => v === level).length }));
   const decimals = () => metric()?.decimals;
   const words = (row: DistRow) => {
@@ -106,7 +118,16 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
             .map(({ level, count }) => `${formatNumber(level, decimals())}: ${count}`)
             .join(", "),
         );
-      else if (mode() === "points") parts.push(values.map((v) => formatNumber(v, decimals())).join(", "), `median ${formatNumber(five.median, decimals())}`);
+      else if (mode() === "points") {
+        const pairs = measuredWithGroups(row);
+        const listed = groups().length
+          ? groups()
+              .filter((group) => pairs.some((pair) => pair.group === group))
+              .map((group) => `${group} ${pairs.filter((pair) => pair.group === group).map((pair) => formatNumber(pair.value, decimals())).join(", ")}`)
+              .join("; ")
+          : values.map((v) => formatNumber(v, decimals())).join(", ");
+        parts.push(listed, `median ${formatNumber(five.median, decimals())}`);
+      }
       else parts.push(`median ${formatNumber(five.median, decimals())}`, `middle half ${formatNumber(five.q1, decimals())} to ${formatNumber(five.q3, decimals())}`, `range ${formatNumber(five.min, decimals())} to ${formatNumber(five.max, decimals())}`);
     }
     if (row.facet) parts.push(`${data().facet_label ?? "facet"} ${row.facet}`);
@@ -139,17 +160,26 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
       }),
     };
   };
-  /** The dots of points mode, equal values stacked upward from the baseline. */
+  /**
+   * The dots of points mode: equal values stacked upward from the baseline (level), or with stack
+   * "across" side by side in group order, centered on the value (offset, in pixels).
+   */
   const stacks = (row: DistRow) => {
+    const order = (group: string | undefined) => (group === undefined ? -1 : groups().indexOf(group));
+    const pairs = measuredWithGroups(row)
+      .sort((a, b) => (across() ? order(a.group) - order(b.group) : 0))
+      .map((pair) => ({ ...pair, bin: Math.round(x(pair.value) / STACK_BIN) }));
+    const sizes = new Map<number, number>();
+    for (const { bin } of pairs) sizes.set(bin, (sizes.get(bin) ?? 0) + 1);
     const seen = new Map<number, number>();
-    return measured(row).map((value) => {
-      const bin = Math.round(x(value) / STACK_BIN);
+    return pairs.map(({ value, group, bin }) => {
       const level = seen.get(bin) ?? 0;
       seen.set(bin, level + 1);
-      return { value, level };
+      return { value, level: across() ? 0 : level, offset: across() ? (level - (sizes.get(bin)! - 1) / 2) * ACROSS_STEP : 0, color: group === undefined ? undefined : seriesColor(order(group)) };
     });
   };
   const trackHeight = (row: DistRow) => {
+    if (mode() === "points" && across()) return ACROSS_HEIGHT;
     if (mode() === "points") return Math.max(24, 8 + DOT_STEP * Math.max(1, ...stacks(row).map((dot) => dot.level + 1)));
     return mode() === "raincloud" ? 64 : 28;
   };
@@ -163,7 +193,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
           const five = values.length ? fiveNumbers(values) : null;
           const total = Math.max(1, values.length);
           let start = 0;
-          const segments = counts(row)
+          // Count segments are counts mode's drawing; the other modes draw the values themselves.
+          const segments = (mode() === "counts" ? counts(row) : [])
             .filter((c) => c.count > 0)
             .map((c) => {
               const from = start;
@@ -204,8 +235,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
         </Show>
         <For each={d().dots}>
           {(dot) => (
-            <svg x={pct(x(dot.value))} y={d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
-              <circle class="dt-dist-dot" r={DOT} />
+            <svg x={pct(x(dot.value))} y={across() ? d().height / 2 : d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
+              <circle class="dt-dist-dot" cx={dot.offset} r={across() ? DOT * 0.8 : DOT} style={dot.color ? { fill: dot.color } : undefined} />
             </svg>
           )}
         </For>
@@ -249,12 +280,29 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
       table={table}
       hint="Click a row, or focus it and press Enter, for its values."
       top={
+        <>
+        <Show when={mode() === "points" && groups().length > 0}>
+          <ul class="dt-key" aria-label={data().group_label ?? "Groups"}>
+            <Show when={data().group_label}>{(label) => <li class="dt-key-name">{label()}:</li>}</Show>
+            <For each={groups()}>
+              {(group, index) => (
+                <li>
+                  <svg class="dt-swatch" viewBox="-7 -7 14 14" aria-hidden="true">
+                    <circle r="5" fill={seriesColor(index())} />
+                  </svg>
+                  {group}
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
         <Show when={mode() === "counts"}>
           <p class="dt-order">
             Each bar splits a row's values by {metric()?.label ?? "score"}, {formatNumber(levels()[0], decimals())} at the left to {formatNumber(levels().at(-1), decimals())} at the right, darker for higher; a segment says its{" "}
             {metric()?.label ?? "score"} and count.
           </p>
         </Show>
+        </>
       }
       picked={picked() !== null}
       details={
@@ -308,7 +356,9 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
         <Show when={mode() === "points" || mode() === "box" || mode() === "raincloud"}>
           <p class="dt-axis-note">
             {mode() === "points"
-              ? "One dot per value, equal values stacked; the line is the median."
+              ? across()
+                ? `One dot per value, equal values side by side${groups().length ? ` in ${data().group_label ?? "group"} order` : ""}; the line is the median.`
+                : "One dot per value, equal values stacked; the line is the median."
               : `The box is the middle half, the line in it the median, the whiskers reach the lowest and highest values${mode() === "raincloud" ? "; above, the values' density; below, every value" : ""}.`}
           </p>
         </Show>

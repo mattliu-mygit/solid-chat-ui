@@ -109,10 +109,18 @@ export const agreementPairs: RankingView = {
   },
 };
 
-/** B: the matrix, colored around its median, numbers only for the picked judge. */
+/** B: the matrix, colored around its median, numbers only for the picked judge, its columns named. */
 export const agreementMatrix: HeatmapView = {
   ...agreementNow,
-  data: { ...agreementNow.data, scale: "data", numbers: "select" },
+  title: "How often each pair of judges agree on closeness",
+  data: {
+    ...agreementNow.data,
+    row_label: "judge",
+    column_label: "judge",
+    cell_label: "the share of items where the row's judge and the column's judge gave closeness scores within 0.5 of each other",
+    scale: "data",
+    numbers: "select",
+  },
 };
 
 /** Each judge's mean agreement with the others, and the judge it agrees with least. */
@@ -130,9 +138,10 @@ export const agreementPanel: RankingView = {
   title: "How often each judge disagrees with the other judges",
   summary: `${label(PER_JUDGE[0].i)} disagrees with the others most (${pct(PER_JUDGE[0].value)} of scores more than 0.5 apart, on average); ${label(PER_JUDGE[N - 1].i)} least (${pct(PER_JUDGE[N - 1].value)}).`,
   metric: { label: "mean share of scores more than 0.5 apart", unit: "share", decimals: 3 },
-  note: "Each judge against each of the other 19, over the 25 drafts both scored. The line runs from the judge's most alike to its least alike partner, named after the value.",
+  note: "Each judge against each of the other 19, over the 25 drafts both scored. The line runs from the judge's most alike partner to its least alike one.",
   data: {
-    rows: PER_JUDGE.map((p) => ({ id: JUDGES[p.i][0], label: label(p.i), value: p.value, lo: Math.round(p.lo * 100) / 100, hi: Math.round(p.hi * 100) / 100, tone: "neutral" as const, words: label(p.worst) })),
+    show_extra: "row",
+    rows: PER_JUDGE.map((p) => ({ id: JUDGES[p.i][0], label: label(p.i), value: p.value, lo: Math.round(p.lo * 100) / 100, hi: Math.round(p.hi * 100) / 100, extra: { "Disagrees most with": label(p.worst) } })),
   },
 };
 
@@ -274,6 +283,34 @@ export const distNow: DistView = {
   data: { mode: "points", facet_label: "step", rows: JUDGES.flatMap(([id, model], j) => RUNGS.map((rung, r) => ({ id: `${id}/${rung}`, label: rung, facet: model, values: RAW[j].map((item) => item[r]) }))) },
 };
 
+/** The leaderboard with its axis fitted to the values: 0.8 to 0.91 no longer sit in the last fifth of a 0–1 axis. */
+export const rankingFitted: RankingView = {
+  ...rankingNow,
+  metrics: METRICS.map(({ summary: _, min: _min, max: _max, ...m }) => (m.id === "pairs" ? { ...m, unit: "share" } : m)),
+};
+
+/** The ladder with one judge in color, the leader, and the others gray; its name ends its line. */
+export const ladderOne: LadderView = {
+  ...ladderNow,
+  summary: "swe-2-medium, first by rung pairs ordered right, in color; the other 19 steps in gray. Pick another step in the list to put it in color.",
+  highlight: [JUDGES[0][0]],
+};
+
+/** The tied top rungs share a name and a color, as the known order ties them. */
+const rungGroup = (rung: string) => (rung === "verbatim" || rung === "paraphrase" ? "verbatim or paraphrase" : rung);
+
+/** The dist with one row per judge: every item's score on every rung, side by side, colored by rung. */
+export const distJudges: DistView = {
+  ...distNow,
+  summary: "One row per step; each dot is one item's closeness on one rung, colored by rung. A step that separates rungs shows its colors apart; swe-2-medium first, the leader by the default metric.",
+  data: {
+    mode: "points",
+    stack: "across",
+    group_label: "rung",
+    rows: JUDGES.map(([id, model], j) => ({ id, label: model, values: RAW[j].flat(), groups: RAW[j].flatMap(() => RUNGS.map(rungGroup)) })),
+  },
+};
+
 /** Each chart's variants, "now" first; the switcher's letters. */
 export const VARIANTS: Record<string, { name: string; variants: [letter: string, words: string, view: View][] }> = {
   agreement: {
@@ -297,9 +334,12 @@ export const VARIANTS: Record<string, { name: string; variants: [letter: string,
   rest: {
     name: "Rest of the study",
     variants: [
-      ["ranking", "Golem's leaderboard", rankingNow],
-      ["ladder", "Golem's ladder", ladderNow],
-      ["dist", "Golem's dist", distNow],
+      ["ranking", "Golem's leaderboard: axis fixed at 0–1", rankingNow],
+      ["ranking-fit", "Leaderboard: axis fitted to the values", rankingFitted],
+      ["ladder", "Golem's ladder: every step in color", ladderNow],
+      ["ladder-one", "Ladder: one step in color, the rest gray", ladderOne],
+      ["dist", "Golem's dist: a panel of 5 rungs per step", distNow],
+      ["dist-steps", "Dist: one row per step, rungs as colors", distJudges],
     ],
   },
 };

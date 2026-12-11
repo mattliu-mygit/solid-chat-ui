@@ -16,9 +16,10 @@ const cellOf = (cell: HeatCell): { value: number | null; tone?: Tone; words?: st
  * matrix, such as agreement between judges) only the lower triangle draws, the diagonal is blank,
  * and the colors run from metric.min to metric.max, so a narrow spread doesn't look wide; a cell's
  * details add its n and extra values, such as exact agreement beside kappa. scale "data" colors
- * around the drawn cells' median instead, with a key that gives the median and the extremes;
- * numbers "select" or "none" draw small square cells under numbered columns, every row shown, and
- * write numbers only for the picked row (or none).
+ * around the drawn cells' median instead, with a key above the table that says, in words, what
+ * each color means; numbers "select" or "none" draw small square cells under column names turned
+ * 60 degrees, every row shown, and write numbers only for the picked row (or none). cell_label
+ * writes what one cell holds above the table; row_label and column_label head the corner cell.
  */
 export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
   const [picked, setPicked] = createSignal<{ row: number; column: number | null } | null>(null);
@@ -33,7 +34,7 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
   /** A matrix's last column has no cell below the diagonal, so it isn't drawn. */
   const shownColumns = () => (matrix() ? data().columns.slice(0, -1) : data().columns);
   const numbers = () => data().numbers ?? "all";
-  /** Small square cells, numbered columns, and every row: when cells don't all write their number. */
+  /** Small square cells, turned column names, and every row: when cells don't all write their number. */
   const compact = () => numbers() !== "all";
   const total = () => data().rows.length;
   const limit = () => (compact() ? total() : props.ctx.rowLimit);
@@ -49,6 +50,10 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
     return { min: values[0] ?? 0, median: middle, max: values[values.length - 1] ?? 0 };
   });
   const byData = () => data().scale === "data";
+  /** How tall the turned column names stand: the longest name's run at 60 degrees, in ch. */
+  const headSize = () => `${(Math.max(...shownColumns().map((column) => column.length)) * 0.8 + 1).toFixed(1)}ch`;
+  /** How far the turned names run past the table's end: the farthest, from each name's run (in the table's ch, larger than the names') less the columns after it (1.25rem each). */
+  const tailSize = () => `max(${shownColumns().map((column, index, all) => `${(column.length * 0.38 + 1.5).toFixed(1)}ch - ${(all.length - 1 - index) * 1.25}rem`).join(", ")})`;
   /** A cell's background: toward --dt-heat for higher (better) values; with scale "data", toward --dt-warn below the median and --dt-heat above it. */
   const fill = (value: number | null) => {
     if (value === null) return "transparent";
@@ -144,17 +149,39 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
         </Show>
       }
     >
-      <table ref={(element: HTMLTableElement) => (table = element)} class={{ "dt-heat": true, "dt-heat-compact": compact() }} aria-label={props.view.title} onKeyDown={move}>
-        <Show when={data().column_label}>
-          {(label) => <caption class="dt-heat-caption">Columns: {label()}</caption>}
+      <table ref={(element: HTMLTableElement) => (table = element)} class={{ "dt-heat": true, "dt-heat-compact": compact() }}
+        style={compact() ? { "--dt-heat-head": headSize(), "--dt-heat-tail": tailSize() } : undefined}
+        aria-label={props.view.title}
+        onKeyDown={move}
+      >
+        <Show when={data().cell_label || byData()}>
+          <caption class="dt-heat-caption">
+            <Show when={data().cell_label}>{(label) => <span class="dt-heat-what">Each cell: {label()}.</span>}</Show>
+            <Show when={byData()}>
+              <span>
+                <span class="dt-heat-swatch" style={{ "background-color": fill(spread().min) }} aria-hidden="true" /> Orange: lower than the typical {matrix() ? "pair" : "cell"} (the median,{" "}
+                {valueText(spread().median)}), down to {valueText(spread().min)}. <span class="dt-heat-swatch" style={{ "background-color": fill(spread().max) }} aria-hidden="true" /> Blue: higher,
+                up to {valueText(spread().max)}. No color: at the median.
+              </span>
+            </Show>
+          </caption>
         </Show>
         <thead>
           <tr>
-            <th scope="col">{data().row_label ?? ""}</th>
+            <th scope="col" class="dt-heat-corner">
+              <Show when={data().column_label} fallback={data().row_label ?? ""}>
+                {(column) => (
+                  <>
+                    <span class="dt-heat-axis">Columns: {column()} {compact() ? "↗" : "→"}</span>
+                    <span class="dt-heat-axis">Rows: {data().row_label ?? "row"} ↓</span>
+                  </>
+                )}
+              </Show>
+            </th>
             <For each={shownColumns()}>
-              {(column, index) => (
-                <th scope="col" class={compact() ? "dt-heat-number" : undefined} aria-label={compact() ? column : undefined}>
-                  {compact() ? index() + 1 : column}
+              {(column) => (
+                <th scope="col" class={compact() ? "dt-heat-name" : undefined}>
+                  {compact() ? <span>{column}</span> : column}
                 </th>
               )}
             </For>
@@ -174,11 +201,6 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
                     aria-pressed={picked()?.row === row() && picked()?.column === null ? "true" : "false"}
                     onClick={() => pick(row(), null)}
                   >
-                    <Show when={compact()}>
-                      <span class="dt-heat-index" aria-hidden="true">
-                        {row() + 1}
-                      </span>
-                    </Show>
                     {label}
                   </button>
                 </th>
@@ -215,15 +237,6 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
         </tbody>
       </table>
       <MoreRows total={total()} limit={limit()} all={all()} onToggle={() => setAll(!all())} />
-      <Show when={byData() || compact()}>
-        <p class="dt-axis-note">
-          <Show when={byData()}>
-            <span class="dt-heat-swatch" style={{ "background-color": fill(spread().min) }} aria-hidden="true" /> Orange: below the median{matrix() ? " pair" : ""} ({valueText(spread().median)}), down to {valueText(spread().min)}.{" "}
-            <span class="dt-heat-swatch" style={{ "background-color": fill(spread().max) }} aria-hidden="true" /> Blue: above it, up to {valueText(spread().max)}.{" "}
-          </Show>
-          <Show when={compact()}>Columns are numbered as the rows.</Show>
-        </p>
-      </Show>
     </Frame>
   );
 }

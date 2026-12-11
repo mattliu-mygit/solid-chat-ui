@@ -86,7 +86,9 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
     const value = row.extra?.[key];
     return typeof value === "string" ? value : formatNumber(value);
   };
-  const gridStyle = () => (rowExtras().length ? { "--dt-extras": String(rowExtras().length) } : undefined);
+  /** Extra values in words, such as a name, get a 12rem column aligned to the start; the value column and the track give up the room. */
+  const wordy = createMemo(() => rowExtras().some((key) => props.view.data.rows.some((row) => typeof row.extra?.[key] === "string")));
+  const gridStyle = () => (rowExtras().length ? { "--dt-extras": String(rowExtras().length), ...(wordy() ? { "--dt-extra-min": "12rem", "--dt-extra-max": "12rem", "--dt-value-max": "4.5rem", "--dt-track-min": "7rem" } : {}) } : undefined);
   const on = (row: ValueRow) => props.ctx.choice.highlight().includes(row.id);
   const anyOn = () => props.view.data.rows.some(on);
   const toggle = (row: ValueRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
@@ -180,7 +182,8 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
       <div class="dt-rows">
         <div class={{ "dt-rowgrid": true, "dt-rows-axis": true, "dt-rowgrid-extra": rowExtras().length > 0 }} style={gridStyle()} aria-hidden="true">
           <span />
-          <span />
+          {/* An axis fitted to the values says it doesn't start at 0, so a short distance isn't read as a small value. */}
+          <span class="dt-axis-start">{!axis().log && axis().min > 0 ? `Axis starts at ${formatNumber(axis().min)}, not 0` : ""}</span>
           <svg class="dt-track" overflow="visible">
             <For each={axis().ticks}>
               {(tick, index) => (
@@ -194,7 +197,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
             </For>
           </svg>
           <span />
-          <For each={rowExtras()}>{(key) => <span class="dt-extra-head">{key}</span>}</For>
+          <For each={rowExtras()}>{(key) => <span class={{ "dt-extra-head": true, "dt-extra-words": wordy() }}>{key}</span>}</For>
         </div>
         <For each={facets()}>
           {(facet) => (
@@ -233,7 +236,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                             </Show>{" "}
                             <ToneWord tone={toned(c()).tone} words={toned(c()).words} />
                           </span>
-                          <For each={rowExtras()}>{(key) => <span class="dt-extra">{extraText(entry.row, key)}</span>}</For>
+                          <For each={rowExtras()}>{(key) => <span class={{ "dt-extra": true, "dt-extra-words": wordy() }}>{extraText(entry.row, key)}</span>}</For>
                         </button>
                       </li>
                     );

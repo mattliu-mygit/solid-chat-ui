@@ -296,7 +296,13 @@
 
 /* show_extra "row": each extra value a column after the value. */
 .dt-rowgrid-extra {
-  grid-template-columns: 3rem minmax(6rem, 14rem) minmax(8rem, 1fr) minmax(4rem, 10rem) repeat(var(--dt-extras, 1), minmax(4.5rem, 7rem));
+  grid-template-columns: 3rem minmax(6rem, 14rem) minmax(var(--dt-track-min, 8rem), 1fr) minmax(4rem, var(--dt-value-max, 10rem)) repeat(var(--dt-extras, 1), minmax(var(--dt-extra-min, 4.5rem), var(--dt-extra-max, 7rem)));
+}
+
+.dt-extra.dt-extra-words,
+.dt-extra-head.dt-extra-words {
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .dt-extra,
@@ -319,6 +325,12 @@
 
 .dt-rows-axis {
   padding-inline: var(--sc-space-1);
+}
+
+.dt-axis-start {
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-xs);
+  text-align: end;
 }
 
 .dt-rows-axis .dt-track {
@@ -417,6 +429,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--sc-space-1);
+}
+
+.dt-key .dt-key-name {
+  color: var(--sc-text-muted);
 }
 
 .dt-swatch {
@@ -544,6 +560,19 @@
 
 .dt-dim {
   opacity: 0.2;
+}
+
+/* ladder: beside a picked member, the other members' lines and marks in gray. */
+.dt-grey .dt-line {
+  stroke: var(--sc-text-muted);
+}
+
+.dt-grey path:not(.dt-line) {
+  fill: var(--sc-text-muted);
+}
+
+.dt-grey {
+  opacity: 0.55;
 }
 
 .dt-picked .dt-line {
@@ -682,8 +711,8 @@
 /* Small square cells under numbered columns (numbers "select" or "none"), so 20 columns fit. */
 .dt-heat-compact .dt-heat-cell {
   min-inline-size: 0;
-  inline-size: 1.35rem;
-  min-block-size: 22px;
+  inline-size: 1.25rem;
+  min-block-size: 20px;
   padding: 0;
   font-size: 10px;
   letter-spacing: -0.02em;
@@ -691,7 +720,7 @@
 }
 
 .dt-heat-compact .dt-heat-row {
-  min-block-size: 22px;
+  min-block-size: 20px;
   padding-block: 0;
   font-weight: inherit;
 }
@@ -700,24 +729,52 @@
   font-weight: inherit;
 }
 
-.dt-heat-compact thead th.dt-heat-number {
-  padding: 2px 0;
+/* Column names turned 60 degrees, so 20 named columns fit over small cells; the names nearest the end
+   run out past the table's end, which the margin keeps inside the frame. */
+.dt-heat-compact {
+  margin-inline-end: var(--dt-heat-tail);
+}
+
+.dt-heat-compact thead th.dt-heat-name {
+  position: relative;
+  block-size: var(--dt-heat-head);
+  padding: 0;
+  border-block-start-color: transparent;
+  border-inline-color: transparent;
   font-size: var(--sc-size-xs);
+  font-weight: inherit;
+  vertical-align: bottom;
+}
+
+.dt-heat-name > span {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-start: 50%;
+  transform: rotate(-60deg);
+  transform-origin: 0 50%;
+  white-space: nowrap;
+}
+
+.dt-heat-corner {
+  vertical-align: bottom;
+}
+
+.dt-heat-compact thead th.dt-heat-corner {
+  border-block-start-color: transparent;
+  border-inline-start-color: transparent;
+}
+
+.dt-heat-axis {
+  display: block;
   color: var(--sc-text-muted);
   font-weight: inherit;
-  font-variant-numeric: tabular-nums;
+  text-align: start;
+  white-space: nowrap;
 }
 
-.dt-heat-index {
-  display: inline-block;
-  min-inline-size: 1.6em;
-  color: var(--sc-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-/* The picked row's shade is darker than the muted color allows. */
-.dt-heat tr[data-picked] .dt-heat-index {
-  color: inherit;
+.dt-heat-caption .dt-heat-what {
+  display: block;
+  color: var(--sc-text);
 }
 
 .dt-heat-swatch {

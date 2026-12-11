@@ -10,6 +10,8 @@ const RIGHT = 56;
 const TOP = 16;
 const BOTTOM = 40;
 const LABEL_GAP = 11;
+/** About how wide one character of an end label is, for the room a picked member's name needs. */
+const NAME_CHAR = 6.6;
 
 /** A pair of rungs a member scores against the known order: the lower rung above the higher one. */
 interface Flip {
@@ -45,7 +47,8 @@ const flipWords = (flips: Flip[]) => (flips.length ? `out of order: ${flips.map(
  * ladder: a known order of rungs, best first, across, and each member's value per rung up, one
  * line per member in its color and marker shape, numbered at its end. A lower rung scored above a
  * higher one is "out of order", in orange words in the legend and the details. The legend's
- * buttons pick a member: its line comes to the front with its values, and its per-item values, if
+ * buttons pick a member (or the view's `highlight` does): its line comes to the front with its
+ * values and its name at its end, the other lines turn gray without their numbers, and its per-item values, if
  * it has them, show under the chart. With `metrics`, the legend lists the members sorted by the
  * picked metric, best first or worst first; each keeps its color and number. Picking a member
  * highlights it in every view the figure draws.
@@ -72,9 +75,14 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
   const flips = createMemo(() => new Map(members().map((member) => [member.id, flipsOf(member.values, rungs())])));
   // Tall enough for every member's end label.
   const height = () => Math.max(MIN_HEIGHT, TOP + BOTTOM + members().length * LABEL_GAP + 20);
-  const width = () => Math.max(560, LEFT + RIGHT + rungs().length * 110);
+  /** The right margin: the end numbers', or room for the picked member's name, which its line ends in. */
+  const right = () => {
+    const name = members().find((member) => member.id === picked())?.label;
+    return name ? Math.max(RIGHT, 20 + name.length * NAME_CHAR) : RIGHT;
+  };
+  const width = () => Math.max(560, LEFT + right() + rungs().length * 110);
   const axis = createMemo(() => axisFor(members().flatMap((member) => Object.values(member.values).filter((value): value is number => value !== null)), props.view.metric ?? {}));
-  const x = (index: number) => (rungs().length === 1 ? width() / 2 : scale(0, rungs().length - 1, LEFT + 30, width() - RIGHT - 30)(index));
+  const x = (index: number) => (rungs().length === 1 ? width() / 2 : scale(0, rungs().length - 1, LEFT + 30, width() - right() - 30)(index));
   const y = (value: number) => scale(axis().min, axis().max, height() - BOTTOM, TOP)(value);
   const metric = () => props.view.metric;
   const points = (member: LadderMember) => rungs().flatMap((rung, index) => (typeof member.values[rung.rung] === "number" ? [{ x: x(index), y: y(member.values[rung.rung]!), value: member.values[rung.rung]!, rung: rung.rung }] : []));
@@ -165,7 +173,7 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
       }
     >
       <svg class="dt-svg" viewBox={`0 0 ${width()} ${height()}`} style={{ "min-inline-size": `${Math.round(width() * 0.7)}px` }} aria-hidden="true">
-        <YAxis ticks={axis().ticks} y={y} left={LEFT} right={width() - RIGHT} />
+        <YAxis ticks={axis().ticks} y={y} left={LEFT} right={width() - right()} />
         <For each={rungs()}>
           {(rung, index) => (
             <text class="dt-axis-text" x={x(index())} y={height() - BOTTOM + 18} text-anchor="middle">
@@ -184,7 +192,7 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
         <For each={[...ends()].sort((a, b) => Number(a.member.id === picked()) - Number(b.member.id === picked()))}>
           {(end) => (
             <g
-              class={{ "dt-line-group": true, "dt-dim": picked() !== null && picked() !== end.member.id, "dt-picked": picked() === end.member.id }}
+              class={{ "dt-line-group": true, "dt-grey": picked() !== null && picked() !== end.member.id, "dt-picked": picked() === end.member.id }}
               onClick={() => setPicked(picked() === end.member.id ? null : end.member.id)}
             >
               <path class="dt-line" d={path(end.member)} stroke={seriesColor(end.index)} />
@@ -198,12 +206,11 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
                   )}
                 </For>
               </Show>
-              <Show when={end.point}>
-                {(point) => (
-                  <text class="dt-end-label" x={point().x + 12} y={end.labelY + 4} fill={seriesColor(end.index)}>
-                    {end.index + 1}
-                  </text>
-                )}
+              {/* With a member picked, only its line is labeled: its number and name, level with its end. */}
+              <Show when={end.point && (picked() === null || picked() === end.member.id)}>
+                <text class="dt-end-label" x={end.point!.x + 12} y={(picked() === null ? end.labelY : end.point!.y) + 4} fill={seriesColor(end.index)}>
+                  {picked() === null ? end.index + 1 : `${end.index + 1} ${end.member.label}`}
+                </text>
               </Show>
             </g>
           )}

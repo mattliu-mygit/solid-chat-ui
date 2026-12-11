@@ -119,6 +119,8 @@ describe("validateView", () => {
     expect(codes({ ...agreement, data: { ...agreement.data, numbers: "some" } })).toEqual(["bad_value /data/numbers"]);
     expect(codes({ ...frontier, data: { ...frontier.data, intervals: "picked" } })).toEqual(["bad_value /data/intervals"]);
     expect(codes({ ...agreement, data: { ...agreement.data, mode: undefined, symmetric: true } })).toEqual([]);
+    expect(codes({ ...counts, data: { ...counts.data, rows: [{ id: "a", label: "A", values: [1, 2], groups: ["x"] }] } })).toEqual(["bad_shape /data/rows/0/groups"]);
+    expect(codes({ ...counts, data: { ...counts.data, stack: "sideways" } })).toEqual(["bad_value /data/stack"]);
   });
 });
 

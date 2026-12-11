@@ -245,11 +245,11 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     render(() => <ViewFigure view={{ ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, scale: "data", numbers: "select" } }} />);
     const box = figure(agreement.title);
     // The lower triangle holds 15 values; their median is 0.7 (0.69 and 0.71 in the middle).
-    expect(box).toHaveTextContent("Orange: below the median pair (0.7), down to 0.58.");
-    expect(box).toHaveTextContent("Blue: above it, up to 0.84.");
+    expect(box).toHaveTextContent("Orange: lower than the typical pair (the median, 0.7), down to 0.58.");
+    expect(box).toHaveTextContent("Blue: higher, up to 0.84. No color: at the median.");
     const cells = [...box.querySelectorAll(".dt-heat-cell")];
     expect(cells.every((cell) => cell.textContent === "")).toBe(true);
-    expect(within(box).getByRole("columnheader", { name: "claude-opus-4-8-medium" })).toHaveTextContent("1");
+    expect(within(box).getByRole("columnheader", { name: "claude-opus-4-8-medium" })).toBeInTheDocument();
     // gpt-5.6-sol is the 4th member: its row (3 cells) and its column (2 cells) write their numbers.
     click(within(box).getByRole("button", { name: "gpt-5.6-sol: all values" }));
     expect(cells.filter((cell) => cell.textContent !== "").map((cell) => cell.textContent)).toEqual([".71", ".74", ".73", ".77", ".68"]);
@@ -280,6 +280,51 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     expect(box.querySelector(".dt-extra-head")).toHaveTextContent("seconds per item");
     expect([...box.querySelectorAll(".dt-extra")].map((cell) => cell.textContent)).toEqual(["3.2", "6.7"]);
     expect(within(box).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/, seconds per item 3\.2$/);
+  });
+
+  it("gives a column of extra words a header and the whole name", () => {
+    const rows = ranking.data.rows.slice(0, 2).map((row, i) => ({ ...row, extra: { "Disagrees most with": ["gemini-4-flash", "claude-sonnet-5-5-medium"][i] } }));
+    render(() => <ViewFigure view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
+    const box = figure(ranking.title);
+    expect(box.querySelector(".dt-extra-head.dt-extra-words")).toHaveTextContent("Disagrees most with");
+    expect([...box.querySelectorAll(".dt-extra")].map((cell) => cell.textContent)).toEqual(["gemini-4-flash", "claude-sonnet-5-5-medium"]);
+  });
+
+  it("says when a ranking's axis doesn't start at 0", () => {
+    const fitted = { ...ranking, metric: { ...ranking.metric!, min: undefined, max: undefined } };
+    render(() => <ViewFigure view={fitted} />);
+    expect(figure(ranking.title).querySelector(".dt-axis-start")).toHaveTextContent(/^Axis starts at 0\.\d+, not 0$/);
+  });
+
+  it("writes what a heatmap cell holds above the table and names compact columns", () => {
+    const named = { ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, row_label: "judge", column_label: "judge", cell_label: "the weighted kappa of the row's and the column's judge", scale: "data" as const, numbers: "select" as const } };
+    render(() => <ViewFigure view={named} />);
+    const box = figure(agreement.title);
+    expect(box.querySelector("caption")).toHaveTextContent(/^Each cell: the weighted kappa of the row's and the column's judge\. Orange/);
+    expect(box.querySelector(".dt-heat-corner")).toHaveTextContent(/^Columns: judge ↗\s*Rows: judge ↓$/);
+    expect([...box.querySelectorAll("th.dt-heat-name")].map((th) => th.textContent)).toEqual(agreement.data.columns.slice(0, -1));
+  });
+
+  it("grays the other ladder lines beside the highlighted member and names it at its line's end", () => {
+    render(() => <ViewFigure view={{ ...ladder, highlight: [ladder.data.members[0].id] }} />);
+    const box = figure(ladder.title);
+    expect(box.querySelectorAll(".dt-line-group.dt-grey")).toHaveLength(ladder.data.members.length - 1);
+    expect(box.querySelector(".dt-picked .dt-end-label")).toHaveTextContent(`1 ${ladder.data.members[0].label}`);
+  });
+
+  it("colors dist points by group, side by side, with a key, and draws count segments only in counts mode", async () => {
+    const grouped: View = {
+      ...strips,
+      data: { mode: "points", stack: "across", group_label: "rung", rows: [{ id: "a", label: "A", values: [5, 5, 2, null], groups: ["top", "top", "low", "low"] }] },
+    };
+    render(() => <ViewFigure view={grouped} />);
+    const box = figure(strips.title);
+    expect(within(box).getByRole("list", { name: "rung" })).toHaveTextContent("rung:toplow");
+    expect(within(box).getByRole("button", { name: /^A: 3 values \(1 not measured\); top 5, 5; low 2; median 5$/ })).toBeInTheDocument();
+    const dots = [...box.querySelectorAll<SVGCircleElement>(".dt-dist-dot")];
+    expect(dots.map((dot) => dot.getAttribute("cx"))).toEqual(["-2", "2", "0"]);
+    expect(box.querySelectorAll(".dt-count-segment")).toHaveLength(0);
+    expect(await axeViolations()).toEqual([]);
   });
 
   it("ends a log axis at the 1, 2, or 5 just outside the values", () => {

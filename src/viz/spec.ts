@@ -166,6 +166,8 @@ export type HeatmapView = Envelope<
     /** What the rows and columns are, such as "Judge" and "Rung". */
     row_label?: string;
     column_label?: string;
+    /** What one cell holds, written above the table as "Each cell: …", such as "share of items the row's and the column's judge scored within 0.5". */
+    cell_label?: string;
     /**
      * "matrix": a symmetric matrix, such as agreement between judges: the rows are the columns,
      * only the lower triangle draws, the diagonal is blank, and the colors run from metric.min to
@@ -183,7 +185,7 @@ export type HeatmapView = Envelope<
     scale?: "metric" | "data";
     /**
      * Which cells write their number. "all" (default); "select": only the picked row's (in a
-     * matrix, the picked member's row and column), with small square cells and numbered columns
+     * matrix, the picked member's row and column), with small square cells under turned column names
      * so many columns fit; "none": small cells and no numbers, which the details still give.
      */
     numbers?: "all" | "select" | "none";
@@ -278,6 +280,8 @@ export interface DistRow {
   label: string;
   /** null is "not measured" and is left out. */
   values: (number | null)[];
+  /** Each value's group, such as the rung an item's score is for, one per value; points mode colors each dot by it, with a key. */
+  groups?: string[];
   facet?: string;
   tone?: Tone;
   words?: string;
@@ -297,6 +301,10 @@ export type DistView = Envelope<
     /** The discrete scores, in order, such as [1, 2, 3, 4, 5]; every value must be one of them. */
     levels?: number[];
     facet_label?: string;
+    /** What the rows' `groups` are, such as "rung"; names the key. */
+    group_label?: string;
+    /** How points mode stacks equal values: "up" (default), or "across", side by side in group order, so each row stays one dot tall. */
+    stack?: "up" | "across";
     rows: DistRow[];
   }
 >;
@@ -556,7 +564,7 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       ),
       "value_label?": str(),
     }),
-  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select", "none"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select", "none"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
   series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
   scatter: () =>
     obj({
@@ -576,7 +584,9 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       "mode?": oneOf(["auto", "points", "counts", "box", "raincloud"]),
       "levels?": arr(num),
       "facet_label?": str(),
-      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "facet?": str(), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+      "group_label?": str(),
+      "stack?": oneOf(["up", "across"]),
+      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "groups?": arr(str()), "facet?": str(), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
     }),
   bump: () =>
     obj({
@@ -744,6 +754,9 @@ function checkMeaning(view: View, path: string, problems: Problem[], parent?: Me
       break;
     case "dist": {
       unique(view.data.rows, "rows");
+      view.data.rows.forEach((row, i) => {
+        if (row.groups && row.groups.length !== row.values.length) push("bad_shape", `${path}/data/rows/${i}/groups`, `"groups" has one name per value: ${row.values.length}, not ${row.groups.length}.`);
+      });
       const levels = view.data.levels;
       if (levels)
         view.data.rows.forEach((row, i) =>

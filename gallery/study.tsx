@@ -4,7 +4,8 @@ import { VARIANTS } from "./study-fixtures";
 
 // The viz-variants prototype: Golem's judge study drawn today ("now") and in variants, picked with a
 // dev switcher whose choice lives in the URL: ?agreement=B&scatter=A&rest=ladder. ?focus=agreement
-// draws only that chart, at the top of each theme, so a 1440x900 window shows it above the fold.
+// draws only that chart, at the top of each theme, so a 1440x900 window shows it above the fold;
+// picking another chart's variant moves the focus to it. ?focus=all draws the three charts alone.
 
 type Chart = keyof typeof VARIANTS;
 const CHARTS = Object.keys(VARIANTS) as Chart[];
@@ -12,21 +13,29 @@ const CHARTS = Object.keys(VARIANTS) as Chart[];
 const params = new URLSearchParams(location.search);
 const initial = Object.fromEntries(CHARTS.map((chart) => [chart, params.get(chart) ?? VARIANTS[chart].variants[0][0]])) as Record<Chart, string>;
 const [choice, setChoice] = createSignal(initial);
-const focus = params.get("focus") as Chart | null;
+const [focus, setFocus] = createSignal(params.get("focus"));
 
 /** Whether the page draws only the study (with ?focus). */
-export const studyOnly = focus !== null;
+export const studyOnly = params.get("focus") !== null;
 
 function pick(chart: Chart, letter: string) {
   setChoice({ ...choice(), [chart]: letter });
   const next = new URLSearchParams(location.search);
   next.set(chart, letter);
+  // With one chart in focus, picking another chart's variant shows that chart instead.
+  if (focus() !== null && focus() !== "all") {
+    setFocus(chart);
+    next.set("focus", chart);
+  }
   history.replaceState(null, "", `?${next}`);
 }
 
 /** The study's charts in the variants the URL picks, inside one theme. */
 export function Study() {
-  const charts = () => (focus ? [focus] : CHARTS);
+  const charts = () => {
+    const only = focus();
+    return only && only !== "all" && CHARTS.includes(only as Chart) ? [only as Chart] : CHARTS;
+  };
   return (
     <For each={charts()}>
       {(chart) => {
