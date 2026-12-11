@@ -57,6 +57,11 @@ describe("Markdown", () => {
     expect(container.querySelectorAll("pre")).toHaveLength(1);
   });
 
+  it("draws a fence whose language names an Object method, such as hasOwnProperty, as a code block", () => {
+    const container = render(() => <Markdown content={"```hasOwnProperty\nx\n```\n\n```toString\ny\n```"} fences={{ "ditto-view": () => <b>view</b> }} />);
+    expect([...container.querySelectorAll("pre code")].map((code) => code.textContent)).toEqual(["x\n", "y\n"]);
+  });
+
   it("highlights code once it settles and shows changed code at once without old colors", async () => {
     const [content, setContent] = createSignal("```rust\nlet n = 1;\n```");
     const container = render(() => <Markdown content={content()} />);

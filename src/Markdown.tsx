@@ -65,7 +65,10 @@ function Block(props: { node: RootContent; context: Context }) {
 
 /** A fenced code block: the app's renderer for its language, else the code block. */
 function Fence(props: { element: Element; code: string; language: string; context: Context }) {
-  const renderer = () => props.context.fences?.[props.language];
+  const renderer = () => {
+    const fences = props.context.fences;
+    return fences && Object.hasOwn(fences, props.language) ? fences[props.language] : undefined;
+  };
   return (
     <Show when={renderer()} fallback={<CodeBlock code={props.code} language={props.language} />}>
       {(render) => <Dynamic component={render()} code={props.code} language={props.language} closed={closed(props.element, props.context.content)} />}
