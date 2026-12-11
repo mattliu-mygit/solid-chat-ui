@@ -346,7 +346,7 @@ resampling the 5 items". Rows, lines, and cells may carry a `tone` (`good`, `bad
 | `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
 | `dist` | each row's raw values: dots, counts of discrete scores, a box, or a raincloud | `rows: [{ id, label, values, groups?, facet? }]`, `mode?`, `levels?`, `facet_label?`, `group_label?`, `stack?: "up" \| "across"` |
 | `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns`, `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
-| `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict`, `leaderboard?` (a ranking view), `views?` |
+| `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict?` (leave it out when the leaderboard's title gives the answer), `leaderboard?` (a ranking view), `views?` |
 
 #### Several metrics
 
@@ -495,7 +495,8 @@ everything. A compact view shows:
 - the metric picker and the order button on one row, their labels for screen readers only;
 - a scatter's ranges and group lines only for the picked point, on a smaller drawing;
 - an experiment's verdict without its question and what it compares, its leaderboard compact, and
-  its other views listed by title and summary.
+  its other views listed by title;
+- a dist's dots larger and further apart, with equal values wrapping after 6 side by side.
 
 ### Colors
 

@@ -85,7 +85,7 @@ function Chart(props: { view: View; ctx: ViewContext }) {
 
 /**
  * experiment: the question, what is compared, and the verdict, then the leaderboard. Compact, it
- * lists its other views by title and summary, with "Maximize" for all of them; full, it draws
+ * lists its other views by title, with "Maximize" for all of them; full, it draws
  * them. With `metrics`, one picker and one order button above the leaderboard drive every child
  * that carries the picked metric; the children share one highlight.
  */
@@ -117,17 +117,25 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
           {props.view.summary}
         </span>
       </header>
-      {/* Compact, the verdict alone: the question and what is compared are in the larger view. */}
-      <dl class="dt-facts">
-        <Show when={props.ctx.mode === "full"}>
-          <dt>Question</dt>
-          <dd>{props.view.data.question}</dd>
-          <dt>Compared</dt>
-          <dd>{props.view.data.compared}</dd>
-        </Show>
-        <dt>Verdict</dt>
-        <dd>{props.view.data.verdict}</dd>
-      </dl>
+      {/* Compact, the verdict alone, if there is one: the question and what is compared are in the larger view. */}
+      <Show when={props.ctx.mode === "full" || props.view.data.verdict}>
+        <dl class="dt-facts">
+          <Show when={props.ctx.mode === "full"}>
+            <dt>Question</dt>
+            <dd>{props.view.data.question}</dd>
+            <dt>Compared</dt>
+            <dd>{props.view.data.compared}</dd>
+          </Show>
+          <Show when={props.view.data.verdict}>
+            {(verdict) => (
+              <>
+                <dt>Verdict</dt>
+                <dd>{verdict()}</dd>
+              </>
+            )}
+          </Show>
+        </dl>
+      </Show>
       <Show when={defs().length}>
         <Pickers metrics={defs()} active={active()} sortable ctx={props.ctx} label={props.view.title} />
       </Show>
@@ -145,7 +153,7 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
                 <For each={views()}>
                   {(child) => (
                     <li>
-                      <span class="dt-child-title">{child.title}</span>: {child.summary}
+                      <span class="dt-child-title">{child.title}</span>
                     </li>
                   )}
                 </For>

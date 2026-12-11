@@ -10,11 +10,15 @@ const RAINCLOUD_MAX = 200;
 const DISCRETE_LEVELS = 10;
 const DOT = 3.2;
 const DOT_STEP = 7.5;
-/** With stack "across": the distance between dots side by side, in pixels, and the row's height. */
-const ACROSS_STEP = 4;
-const ACROSS_HEIGHT = 16;
-/** Compact, with stack "across": at most this many equal values side by side before the next line. */
-const ACROSS_COMPACT = 8;
+/**
+ * With stack "across": each dot's radius, the distance between dots side by side (and between
+ * lines of them), the row's height, and how many equal values sit side by side before the next
+ * line. Compact, dots are larger and apart, so their colors stay distinct on a narrow track.
+ */
+const ACROSS = {
+  full: { radius: 2.56, step: 4, height: 16, perLine: Infinity },
+  compact: { radius: 4, step: 9, height: 22, perLine: 6 },
+};
 /** Values closer than this share of the axis stack as one, in points mode. */
 const STACK_BIN = 1 / 80;
 /** The darkest and lightest count segment, as heat percentages; the text keeps 4.5:1 up to the darkest, as in the heatmap. */
@@ -99,6 +103,7 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
   const x = (value: number) => (across() ? place(axis(), 0.1, 0.9) : place(axis(), 0, 1))(value);
   const on = (row: DistRow) => props.ctx.choice.highlight().includes(row.id);
   const compact = () => props.ctx.mode === "compact";
+  const sized = () => ACROSS[props.ctx.mode];
   /** The rows drawn: every one, or compact the first ones and the highlighted one. */
   const drawn = createMemo(() => firstRows(data().rows, props.ctx, on));
   const facets = createMemo(() => {
@@ -178,8 +183,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
     const sizes = new Map<number, number>();
     for (const { bin } of pairs) sizes.set(bin, (sizes.get(bin) ?? 0) + 1);
     const seen = new Map<number, number>();
-    // Compact, a run of equal values wraps after ACROSS_COMPACT dots, so it stays narrow on a narrow track.
-    const perLine = compact() ? ACROSS_COMPACT : Infinity;
+    // Compact, a run of equal values wraps after a few dots, so it stays narrow on a narrow track.
+    const { perLine, step } = sized();
     return pairs.map(({ value, group, bin }) => {
       const level = seen.get(bin) ?? 0;
       seen.set(bin, level + 1);
@@ -187,13 +192,13 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
       return {
         value,
         level: across() ? Math.floor(level / perLine) : level,
-        offset: across() ? ((level % perLine) - (inLine - 1) / 2) * ACROSS_STEP : 0,
+        offset: across() ? ((level % perLine) - (inLine - 1) / 2) * step : 0,
         color: group === undefined ? undefined : seriesColor(order(group)),
       };
     });
   };
   const trackHeight = (row: DistRow) => {
-    if (mode() === "points" && across()) return ACROSS_HEIGHT + ACROSS_STEP * Math.max(0, ...stacks(row).map((dot) => dot.level));
+    if (mode() === "points" && across()) return sized().height + sized().step * Math.max(0, ...stacks(row).map((dot) => dot.level));
     if (mode() === "points") return Math.max(24, 8 + DOT_STEP * Math.max(1, ...stacks(row).map((dot) => dot.level + 1)));
     return mode() === "raincloud" ? 64 : 28;
   };
@@ -249,8 +254,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
         </Show>
         <For each={d().dots}>
           {(dot) => (
-            <svg x={pct(x(dot.value))} y={across() ? ACROSS_HEIGHT / 2 + dot.level * ACROSS_STEP : d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
-              <circle class="dt-dist-dot" cx={dot.offset} r={across() ? DOT * 0.8 : DOT} style={dot.color ? { fill: dot.color } : undefined} />
+            <svg x={pct(x(dot.value))} y={across() ? sized().height / 2 + dot.level * sized().step : d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
+              <circle class="dt-dist-dot" cx={dot.offset} r={across() ? sized().radius : DOT} style={dot.color ? { fill: dot.color } : undefined} />
             </svg>
           )}
         </For>

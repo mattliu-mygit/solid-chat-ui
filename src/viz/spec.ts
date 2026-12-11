@@ -342,8 +342,11 @@ export type ExperimentView = Envelope<
     question: string;
     /** What is compared, and by which metric, such as "20 judge models, by rung pairs ordered right". */
     compared: string;
-    /** The answer in a sentence, such as "swe-2-medium leads gpt-5.6-sol by 0.02, within noise". */
-    verdict: string;
+    /**
+     * The answer in a sentence, such as "swe-2-medium leads gpt-5.6-sol by 0.02, within noise".
+     * Leave it out when the leaderboard's title already gives the answer.
+     */
+    verdict?: string;
     leaderboard?: RankingView;
     views?: ChartView[];
   }
@@ -795,7 +798,7 @@ function checkView(value: unknown, path: string, problems: Problem[], top: boole
       checkView(v, p, ps, false);
       if (isObject(v) && v.kind !== "ranking") ps.push({ code: "bad_value", path: `${p}/kind`, message: `The leaderboard is a "ranking" view; got ${JSON.stringify(v.kind)}.` });
     };
-    return envelope(obj({ question: str(), compared: str(), verdict: str(), "leaderboard?": leaderboard, "views?": arr(child) }), top)(value, path, problems);
+    return envelope(obj({ question: str(), compared: str(), "verdict?": str(), "leaderboard?": leaderboard, "views?": arr(child) }), top)(value, path, problems);
   }
   if (typeof kind !== "string" || !(kind in DATA)) {
     return void problems.push({ code: kind === undefined ? "missing" : "unknown_kind", path: `${path}/kind`, message: `"kind" must be one of ${VIEW_KINDS.join(", ")}; got ${JSON.stringify(kind)}.` });

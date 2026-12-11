@@ -142,7 +142,7 @@ describe("ViewFigure", () => {
   it("draws an experiment compact, listing its views, and full, drawing them", () => {
     render(() => <ViewFigure view={experiment} />);
     const compact = screen.getByRole("article", { name: experiment.title });
-    expect(within(compact).getByText(experiment.data.verdict)).toBeInTheDocument();
+    expect(within(compact).getByText(experiment.data.verdict!)).toBeInTheDocument();
     expect(within(compact).getByRole("figure", { name: "Leaderboard" })).toBeInTheDocument();
     expect(within(compact).queryByRole("figure", { name: ladder.title })).toBeNull();
     expect(within(compact).getByText(ladder.title)).toBeInTheDocument();
@@ -344,6 +344,25 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it("draws dist points larger and further apart compact, so a narrow panel still tells the groups apart", () => {
+    const grouped: View = {
+      ...strips,
+      data: { mode: "points", stack: "across", group_label: "rung", rows: [{ id: "a", label: "A", values: [5, 5, 2], groups: ["top", "top", "low"] }] },
+    };
+    render(() => <ViewFigure view={grouped} />);
+    const dots = [...figure(strips.title).querySelectorAll<SVGCircleElement>(".dt-dist-dot")];
+    expect(dots.map((dot) => [dot.getAttribute("cx"), dot.getAttribute("r")])).toEqual([["-4.5", "4"], ["4.5", "4"], ["0", "4"]]);
+  });
+
+  it("leaves out an experiment's verdict line when it has none, and lists its other views by title", () => {
+    const { verdict: _, ...data } = experiment.data;
+    render(() => <ViewFigure view={{ ...experiment, data }} />);
+    const compact = screen.getByRole("article", { name: experiment.title });
+    expect(within(compact).queryByText("Verdict")).toBeNull();
+    expect(within(compact).getByText(ladder.title)).toBeInTheDocument();
+    expect(compact).not.toHaveTextContent(ladder.summary);
+  });
+
   it("fits a log axis to the values, with ticks at 1, 2, and 5 times each power", () => {
     const axis = scaleAxis([1.5, 20.3], { scale: "log" });
     expect(axis.min).toBeCloseTo(1.5 / 10 ** 0.125);
@@ -425,7 +444,7 @@ describe("ViewFigure compact", () => {
   it("shows an experiment's verdict alone, without the question", () => {
     render(() => <ViewFigure view={experiment} />);
     const article = screen.getByRole("article", { name: experiment.title });
-    expect(article).toHaveTextContent(experiment.data.verdict);
+    expect(article).toHaveTextContent(experiment.data.verdict!);
     expect(article).not.toHaveTextContent(experiment.data.question);
   });
 
