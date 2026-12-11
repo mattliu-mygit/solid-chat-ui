@@ -76,12 +76,14 @@ function Fence(props: { element: Element; code: string; language: string; contex
   );
 }
 
-/** Whether a code block's closing fence is in the source: its last line is a fence of three or more backticks or tildes. */
+/** Whether a code block's closing fence is in the source: its last line is a fence of the opening fence's character, at least as long. */
 function closed(element: Element, content: string): boolean {
   const { start, end } = element.position ?? {};
   if (start?.offset === undefined || end?.offset === undefined) return true;
   const lines = content.slice(start.offset, end.offset).split("\n");
-  return lines.length > 1 && /^[ \t>]*(`{3,}|~{3,})\s*$/.test(lines[lines.length - 1]);
+  const open = /^[ \t>]*(`{3,}|~{3,})/.exec(lines[0])?.[1];
+  const close = /^[ \t>]*(`{3,}|~{3,})\s*$/.exec(lines[lines.length - 1])?.[1];
+  return lines.length > 1 && !!open && !!close && close[0] === open[0] && close.length >= open.length;
 }
 
 function renderNode(node: ElementContent, context: Context): JSX.Element {

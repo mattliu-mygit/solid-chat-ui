@@ -62,6 +62,21 @@ describe("Markdown", () => {
     expect([...container.querySelectorAll("pre code")].map((code) => code.textContent)).toEqual(["x\n", "y\n"]);
   });
 
+  it("tells a fence renderer the block closed only at a fence of the opening's character and length", () => {
+    const closedFor = (content: string) => {
+      let closed: boolean | undefined;
+      render(() => <Markdown content={content} fences={{ view: (fence) => ((closed = fence.closed), <b>view</b>) }} />);
+      return closed;
+    };
+    expect(closedFor("```view\n{}\n```")).toBe(true);
+    expect(closedFor("````view\n{}\n`````")).toBe(true);
+    expect(closedFor("> ~~~view\n> {}\n> ~~~")).toBe(true);
+    expect(closedFor("- ```view\n  {}\n  ```")).toBe(true);
+    expect(closedFor("````view\n{}\n```")).toBe(false);
+    expect(closedFor("~~~view\n{}\n```")).toBe(false);
+    expect(closedFor("```view\n{}")).toBe(false);
+  });
+
   it("highlights code once it settles and shows changed code at once without old colors", async () => {
     const [content, setContent] = createSignal("```rust\nlet n = 1;\n```");
     const container = render(() => <Markdown content={content()} />);
