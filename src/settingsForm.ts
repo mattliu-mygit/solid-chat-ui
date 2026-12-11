@@ -55,6 +55,8 @@ export function settingFields(schemaText: string): SettingField[] {
 
 function fieldsOf(schema: Schema, path: string[]): SettingField[] {
   return Object.entries(schema.properties ?? {}).flatMap(([key, child]) => {
+    // JSON.parse keeps "__proto__" as a key, but no plain object can hold it as one, so the form leaves it out.
+    if (key === "__proto__") return [];
     const field = fieldFor(child, [...path, key], key);
     return field ? [field] : [];
   });
@@ -193,7 +195,7 @@ export function changedSettings(fields: readonly SettingField[], saved: unknown,
     // Both sides go through the control's value, so "15.0" for 15, or a list's trailing blank line, is no change.
     if (JSON.stringify(next) === JSON.stringify(settingValue(field, formValue(field, valueAt(saved, field.path))))) continue;
     let target = changes;
-    for (const key of field.path.slice(0, -1)) target = (target[key] ??= {}) as Record<string, unknown>;
+    for (const key of field.path.slice(0, -1)) target = (Object.hasOwn(target, key) ? target[key] : (target[key] = {})) as Record<string, unknown>;
     target[field.path.at(-1)!] = next;
   }
   return changes;

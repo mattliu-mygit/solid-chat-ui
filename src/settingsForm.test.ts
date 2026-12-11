@@ -87,4 +87,12 @@ describe("the settings form", () => {
     expect(changedSettings(fields, saved, draft)).toEqual({ schedule: { days: ["mon", "tue"] }, agent: "claude" });
     expect(changedSettings(fields, saved, {})).toEqual({});
   });
+
+  it("leaves Object.prototype alone when a schema names __proto__ or constructor", () => {
+    const fields = settingFields('{"properties": {"__proto__": {"properties": {"polluted": {"type": "boolean"}}}, "constructor": {"properties": {"polluted": {"type": "boolean"}}}}}');
+    expect(leafFields(fields).map((field) => field.path)).toEqual([["constructor", "polluted"]]);
+    const draft = Object.fromEntries(leafFields(fields).map((field) => [fieldKey(field), true]));
+    expect(changedSettings(fields, {}, draft)).toEqual({ constructor: { polluted: true } });
+    expect("polluted" in Object.prototype || "polluted" in Object).toBe(false);
+  });
 });
