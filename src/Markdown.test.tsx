@@ -62,6 +62,24 @@ describe("Markdown", () => {
     expect([...container.querySelectorAll("pre code")].map((code) => code.textContent)).toEqual(["x\n", "y\n"]);
   });
 
+  it("draws a fence whose renderer throws as its code block, and the rest of the message keeps updating", () => {
+    const [content, setContent] = createSignal("```boom\nx = 1\n```\n\nfirst");
+    const container = render(() => (
+      <Markdown
+        content={content()}
+        fences={{
+          boom: () => {
+            throw new Error("renderer bug");
+          },
+        }}
+      />
+    ));
+    expect(container.querySelector(".pt-code-block code")).toHaveTextContent("x = 1");
+    setContent("```boom\nx = 1\n```\n\nsecond");
+    flush();
+    expect(screen.getByText("second")).toBeVisible();
+  });
+
   it("tells a fence renderer the block closed only at a fence of the opening's character and length", () => {
     const closedFor = (content: string) => {
       let closed: boolean | undefined;

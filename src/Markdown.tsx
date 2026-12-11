@@ -2,7 +2,7 @@ import type { Element, ElementContent, Properties, RootContent } from "hast";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Errored, For, Show } from "solid-js";
 import { Dynamic, type JSX } from "@solidjs/web";
 import { unified } from "unified";
 import { CopyButton } from "./CopyButton";
@@ -63,15 +63,20 @@ function Block(props: { node: RootContent; context: Context }) {
   );
 }
 
-/** A fenced code block: the app's renderer for its language, else the code block. */
+/** A fenced code block: the app's renderer for its language, else the code block. A renderer that throws draws the code block, and the rest of the message keeps updating. */
 function Fence(props: { element: Element; code: string; language: string; context: Context }) {
   const renderer = () => {
     const fences = props.context.fences;
     return fences && Object.hasOwn(fences, props.language) ? fences[props.language] : undefined;
   };
+  const codeBlock = () => <CodeBlock code={props.code} language={props.language} />;
   return (
-    <Show when={renderer()} fallback={<CodeBlock code={props.code} language={props.language} />}>
-      {(render) => <Dynamic component={render()} code={props.code} language={props.language} closed={closed(props.element, props.context.content)} />}
+    <Show when={renderer()} fallback={codeBlock()}>
+      {(render) => (
+        <Errored fallback={codeBlock()}>
+          <Dynamic component={render()} code={props.code} language={props.language} closed={closed(props.element, props.context.content)} />
+        </Errored>
+      )}
     </Show>
   );
 }

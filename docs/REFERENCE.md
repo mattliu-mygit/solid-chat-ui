@@ -39,7 +39,8 @@ Solid 2 components that read Sigil's `--s-*` variables and nothing else. Class n
   same Shiki highlighter and theme as `Diff`, which `highlightCode` exports. `fences` draws a code
   fence's language your way: `{ "ditto-view": (fence) => <ViewBlock source={fence.code}
   streaming={!fence.closed} /> }`; each renderer gets `code`, `language`, and `closed` (false
-  while the closing fence hasn't arrived).
+  while the closing fence hasn't arrived). A renderer that throws shows the plain code block
+  instead, and the rest of the message keeps updating.
 - **`CopyButton`** copies `content` and says "Copied" or "Could not copy. Try again." in a status
   beside the button. The status is there, empty, from the start, so screen readers announce its
   words, and it says nothing for a copy of text that has changed since, as in a streaming reply.
@@ -469,7 +470,9 @@ offsets, `closed`, and its `result` once closed.
 
 `ViewBlock` takes the same props plus `source` (the block's JSON) and `streaming`: while streaming,
 JSON that doesn't check yet shows "Drawing chart…". A view that fails shows its title, summary,
-every problem, and its raw JSON (not for one over 1 MB).
+every problem, and its raw JSON (not for one over 1 MB). A view whose drawing throws shows
+"Couldn't draw this view" with the error and its raw JSON; the rest of the page keeps updating,
+and the block draws again once its JSON changes.
 
 Every view shows its title and summary above the chart, with one quiet row of actions at the
 title's end: "Table" (named "Show as table"), which swaps the chart for its table and back, and,

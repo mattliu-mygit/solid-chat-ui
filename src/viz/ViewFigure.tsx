@@ -1,5 +1,5 @@
 import * as dialog from "@zag-js/dialog";
-import { createMemo, createSignal, createUniqueId, For, Match, omit, onSettled, Show, Switch } from "solid-js";
+import { createMemo, createSignal, createUniqueId, Errored, For, Match, omit, onSettled, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { spread, useMachine } from "../zag";
 import { Bump } from "./Bump";
@@ -11,7 +11,7 @@ import { Ladder } from "./Ladder";
 import { Rows } from "./Rows";
 import { Scatter } from "./Scatter";
 import { Series } from "./Series";
-import { validateView, type ExperimentView, type Order, type TableView, type View } from "./spec";
+import { MAX_VIEW_BYTES, validateView, type ExperimentView, type Order, type TableView, type View } from "./spec";
 
 export interface ViewFigureProps {
   /** A view validateView accepted. */
@@ -291,7 +291,8 @@ export interface ViewBlockProps extends Omit<ViewFigureProps, "view"> {
 
 /**
  * A ditto-view block's JSON, checked and drawn. A view that fails the check shows its title and
- * summary if it has them, every problem, and the raw JSON (unless it is too large to show).
+ * summary if it has them, every problem, and the raw JSON (unless it is too large to show). A view
+ * whose drawing throws shows the error and the raw JSON, and the rest of the page keeps updating.
  */
 export function ViewBlock(props: ViewBlockProps) {
   const rest = omit(props, "source", "streaming");
@@ -301,11 +302,36 @@ export function ViewBlock(props: ViewBlockProps) {
     return checked.ok ? checked.view : null;
   };
   return (
-    <Show when={result().ok || !props.streaming} fallback={<p class="dt-drawing" role="status">Drawing chart…</p>}>
-      <Show when={view()} fallback={<Problems source={props.source} result={result()} />}>
-        {(view) => <ViewFigure view={view()} {...rest} />}
+    <Errored fallback={(error) => <DrawError source={props.source} error={error()} />}>
+      <Show when={result().ok || !props.streaming} fallback={<p class="dt-drawing" role="status">Drawing chart…</p>}>
+        <Show when={view()} fallback={<Problems source={props.source} result={result()} />}>
+          {(view) => <ViewFigure view={view()} {...rest} />}
+        </Show>
       </Show>
-    </Show>
+    </Errored>
+  );
+}
+
+/**
+ * A view whose checking or drawing threw, which is a bug in solid-ditto rather than in the view.
+ * It reads only the source, since the check's result may be what threw, and leaves out JSON over
+ * the limit as Problems does.
+ */
+function DrawError(props: { source: string; error: unknown }) {
+  return (
+    <div class="dt-view dt-problems" role="group" aria-label="Chart that could not be drawn">
+      <p>
+        <span class="dt-tone" data-tone="bad">
+          Couldn't draw this view
+        </span>
+        : {String(props.error)}
+      </p>
+      <Show when={new TextEncoder().encode(props.source).length <= MAX_VIEW_BYTES}>
+        <pre class="dt-raw" tabindex={0} aria-label="The view's JSON">
+          <code>{props.source}</code>
+        </pre>
+      </Show>
+    </div>
   );
 }
 
