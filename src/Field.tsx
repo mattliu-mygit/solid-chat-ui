@@ -74,10 +74,10 @@ export function NumberField(props: NumberFieldProps) {
         id={id}
         class="pt-input"
         aria-invalid={props.error ? "true" : undefined}
-        aria-describedby={describedBy(id, props)}
+        aria-describedby={[props.unit && `${id}-unit`, describedBy(id, props)].filter(Boolean).join(" ") || undefined}
       />
       <Show when={props.unit}>
-        <span class="pt-field-unit">{props.unit}</span>
+        <span id={`${id}-unit`} class="pt-field-unit">{props.unit}</span>
       </Show>
     </Field>
   );

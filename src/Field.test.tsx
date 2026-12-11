@@ -7,7 +7,7 @@ import { Select } from "./Select";
 import { axeViolations, render } from "./test/render";
 
 describe("form controls", () => {
-  it("label their controls and describe them with the hint and the error", async () => {
+  it("label their controls and describe them with the unit, the hint, and the error", async () => {
     render(() => (
       <>
         <NumberField label="Poll every" unit="minutes" min={5} max={120} value="15" hint="5 to 120" />
@@ -20,11 +20,11 @@ describe("form controls", () => {
     const interval = screen.getByRole("spinbutton", { name: "Poll every" });
     expect(interval).toHaveAttribute("min", "5");
     expect(interval).toHaveAttribute("max", "120");
-    expect(interval).toHaveAccessibleDescription("5 to 120");
+    expect(interval).toHaveAccessibleDescription("minutes 5 to 120");
     expect(interval).not.toHaveAttribute("aria-invalid");
     const limit = screen.getByRole("spinbutton", { name: "Stop a poll after" });
     expect(limit).toHaveAttribute("aria-invalid", "true");
-    expect(limit).toHaveAccessibleDescription("Must be at least 5.");
+    expect(limit).toHaveAccessibleDescription("minutes Must be at least 5.");
     expect(screen.getAllByText("minutes")).toHaveLength(2);
     expect(screen.getByRole("textbox", { name: "Review skills" })).toHaveValue("multi-angle-review");
     expect(screen.getByRole("combobox", { name: "Review agent" })).toHaveValue("devin");
