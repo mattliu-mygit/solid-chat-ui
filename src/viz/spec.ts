@@ -800,7 +800,7 @@ function checkView(value: unknown, path: string, problems: Problem[], top: boole
     };
     return envelope(obj({ question: str(), compared: str(), "verdict?": str(), "leaderboard?": leaderboard, "views?": arr(child) }), top)(value, path, problems);
   }
-  if (typeof kind !== "string" || !(kind in DATA)) {
+  if (typeof kind !== "string" || !Object.hasOwn(DATA, kind)) {
     return void problems.push({ code: kind === undefined ? "missing" : "unknown_kind", path: `${path}/kind`, message: `"kind" must be one of ${VIEW_KINDS.join(", ")}; got ${JSON.stringify(kind)}.` });
   }
   envelope(DATA[kind as keyof typeof DATA](Array.isArray(value.metrics)), top)(value, path, problems);

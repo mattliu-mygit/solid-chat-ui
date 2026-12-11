@@ -26,7 +26,8 @@ describe("validateView", () => {
   });
 
   it("rejects an unknown kind, keeping the title and summary for the page", () => {
-    expect(validateView({ ...base, kind: "pie" })).toEqual({ ok: false, title: "T", summary: "S.", problems: [expect.objectContaining({ code: "unknown_kind", path: "/kind" })] });
+    for (const kind of ["pie", "toString", "constructor", "__proto__"])
+      expect(validateView({ ...base, kind })).toEqual({ ok: false, title: "T", summary: "S.", problems: [expect.objectContaining({ code: "unknown_kind", path: "/kind" })] });
   });
 
   it("rejects an unknown version, text that isn't JSON, and JSON that isn't an object", () => {
