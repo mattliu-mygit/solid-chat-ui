@@ -48,7 +48,7 @@ export function Series(props: { view: SeriesView; ctx: ViewContext }) {
   const xAxis = createMemo(() => {
     const xs = all().map((p) => p.x);
     if (!time()) return axisFor(xs, {}, tickCount(props.ctx) + 1);
-    const [min, max] = [Math.min(...xs), Math.max(...xs)];
+    const [min, max] = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 0];
     const span = max - min || DAY;
     return { min, max: min + span, ticks: [0, 0.25, 0.5, 0.75, 1].map((share) => min + share * span) };
   });

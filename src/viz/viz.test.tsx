@@ -125,6 +125,14 @@ describe("ViewFigure", () => {
     expect(box.querySelector(".dt-details")).toHaveTextContent("2. median judge: 6 points, hill climb 1 to 6; last 0.84, best 0.85.");
   });
 
+  it("draws a time series that has no points yet", () => {
+    for (const lines of [[], [{ id: "a", label: "a", points: [] }]]) {
+      const view = { ...series, title: `No points: ${lines.length}`, data: { x: { label: "time", kind: "time" }, lines } } as View;
+      render(() => <ViewFigure mode="full" view={view} />);
+      expect(figure(view.title).innerHTML).not.toContain("NaN");
+    }
+  });
+
   it("merges identical scatter points into one mark that says how many", () => {
     render(() => <ViewFigure mode="full" view={scatter} />);
     const box = figure(scatter.title);
