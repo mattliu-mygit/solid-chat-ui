@@ -124,6 +124,34 @@ describe("validateView", () => {
     expect(codes({ ...counts, data: { ...counts.data, rows: [{ id: "a", label: "A", values: [1, 2], groups: ["x"] }] } })).toEqual(["bad_shape /data/rows/0/groups"]);
     expect(codes({ ...counts, data: { ...counts.data, stack: "sideways" } })).toEqual(["bad_value /data/stack"]);
   });
+
+  it("rejects a bump view with no columns", () => {
+    const empty = validateView({ ...bump, data: { columns: [], rows: [{ id: "a", label: "A", values: [] }] } });
+    expect(empty).toMatchObject({ ok: false, problems: [{ code: "bad_shape", path: "/data/columns", message: "A bump view needs at least one column." }] });
+  });
+
+  it("rejects ids, names, and keys that every JavaScript object already has, naming the field and value", () => {
+    const pairs = { id: "pairs", label: "pairs" };
+    const multi = { ...base, metrics: [pairs], data: { rows: [{ id: "a", label: "A", by_metric: { pairs: 1 } }] } };
+    // Each case renames one field to a built-in name; a renderer would look it up and find the built-in instead.
+    expect(codes({ ...base, data: { rows: [{ id: "constructor", label: "A", value: 1 }] } })).toEqual(["bad_value /data/rows/0/id"]);
+    expect(codes({ ...multi, metrics: [{ id: "toString", label: "t" }], data: { rows: [{ id: "a", label: "A", by_metric: { toString: 1 } }] } })).toEqual(["bad_value /metrics/0/id", "bad_value /data/rows/0/by_metric/toString"]);
+    expect(codes({ ...multi, metric_default: "valueOf" })).toEqual(["bad_value /metric_default"]);
+    expect(codes({ ...base, highlight: ["hasOwnProperty"] })).toEqual(["bad_value /highlight/0"]);
+    expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, group: "isPrototypeOf", facet: "toLocaleString", extra: { constructor: 2 } }] } })).toEqual([
+      "bad_value /data/rows/0/group",
+      "bad_value /data/rows/0/facet",
+      "bad_value /data/rows/0/extra/constructor",
+    ]);
+    expect(codes({ ...ladder, data: { ...ladder.data, order: [...ladder.data.order, "valueOf"] } })).toEqual(["bad_value /data/order/" + ladder.data.order.length]);
+    expect(codes({ ...agreement, data: { ...agreement.data, rows: ["constructor", ...agreement.data.rows.slice(1)], columns: ["constructor", ...agreement.data.columns.slice(1)] } })).toEqual(["bad_value /data/rows/0", "bad_value /data/columns/0"]);
+    expect(codes({ ...bump, data: { ...bump.data, columns: ["toString", ...bump.data.columns.slice(1)] } })).toEqual(["bad_value /data/columns/0"]);
+    // JSON.parse keeps "__proto__" as an ordinary key, so a view written as text can carry it.
+    expect(codes('{ "ditto_view": 2, "kind": "ranking", "title": "T", "summary": "S.", "data": { "rows": [{ "id": "a", "label": "A", "value": 1, "extra": { "__proto__": 2 } }] } }')).toEqual(["bad_value /data/rows/0/extra/__proto__"]);
+    expect(validateView({ ...base, data: { rows: [{ id: "constructor", label: "A", value: 1 }] } })).toMatchObject({
+      problems: [{ message: '"id" can\'t be "constructor": every JavaScript object already has a "constructor", so the chart would read the wrong thing. Use another name.' }],
+    });
+  });
 });
 
 describe("parseViewBlocks", () => {

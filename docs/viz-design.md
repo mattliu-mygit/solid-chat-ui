@@ -326,6 +326,7 @@ each; a test checks every example) for skills and system prompts, as json-render
 | Colors only through `tone` and series order | no hex colors, no styling that breaks contrast |
 | The JSON is at most 1 MB; nothing else has a count limit. Tables and heatmaps show their first rows with "Show all"; charts scroll in a box the reader can make taller | a hostile or confused agent can't freeze the page, and a large honest view still draws |
 | Numbers must be finite; IDs unique per view; unknown fields rejected | the agent learns about a typo instead of a silent blank |
+| No id, name, or key equal to an `Object.prototype` member such as `constructor` or `__proto__` | the charts look ids up in plain objects; such a name finds the built-in and draws NaN or wrong text |
 | Over 1 MB: reject with `too_large`, showing the summary and the reason; never truncate | a cut chart can mislead; the agent can summarize and retry |
 | Unknown `kind` or `ditto_view`: show `summary` and the raw JSON | old apps degrade to text |
 

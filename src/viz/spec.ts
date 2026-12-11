@@ -440,11 +440,37 @@ const arr =
     value.forEach((entry, index) => item(entry, `${path}/${index}`, problems));
   };
 
+/**
+ * Names every JavaScript object already has, such as "constructor", "toString", and "__proto__".
+ * The charts look agent-written names up in plain objects (`row.by_metric[id]`, `member.values[rung]`,
+ * `row.extra[key]`), where such a name finds the built-in instead of the view's value, so ids,
+ * names, and keys may not be one of them.
+ */
+const BUILTIN_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype));
+
+const builtin = (problems: Problem[], path: string, name: string, lead: string) => {
+  if (BUILTIN_NAMES.has(name))
+    problems.push({ code: "bad_value", path, message: `${lead}: every JavaScript object already has a "${name}", so the chart would read the wrong thing. Use another name.` });
+};
+
+/** A string the charts may look up by: an id, a metric id, a rung, a column, a group, a facet. */
+const key =
+  (field: string): Check =>
+  (value, path, problems) => {
+    if (typeof value !== "string") return wrong(problems, path, "a string", value);
+    builtin(problems, path, value, `"${field}" can't be "${value}"`);
+  };
+
+/** An object keyed by the view's own names: `field` names it in problems. */
 const record =
-  (item: Check): Check =>
+  (field: string, item: Check): Check =>
   (value, path, problems) => {
     if (!isObject(value)) return wrong(problems, path, "an object", value);
-    for (const [key, entry] of Object.entries(value)) item(entry, `${path}/${pointer(key)}`, problems);
+    for (const [name, entry] of Object.entries(value)) {
+      const at = `${path}/${pointer(name)}`;
+      builtin(problems, at, name, `"${field}" can't have the key "${name}"`);
+      item(entry, at, problems);
+    }
   };
 
 /** An object with these fields; a field name ending in "?" is optional. Unknown fields are problems. */
@@ -478,10 +504,10 @@ const metricFields = {
   "interval?": obj({ level: num, method: str() }),
 };
 const metric = obj(metricFields);
-const metricDef = obj({ id: str(), ...metricFields, "summary?": str(MAX_SUMMARY) });
+const metricDef = obj({ id: key("id"), ...metricFields, "summary?": str(MAX_SUMMARY) });
 
 /** A list of metric definitions, or (inside an experiment) of metric ids. */
-const metricList: Check = (value, path, problems) => (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string") ? undefined : arr(metricDef)(value, path, problems));
+const metricList: Check = (value, path, problems) => (Array.isArray(value) && value.length > 0 && value.every((v) => typeof v === "string") ? arr(key("metrics"))(value, path, problems) : arr(metricDef)(value, path, problems));
 
 const rankRange: Check = (value, path, problems) => {
   if (!Array.isArray(value) || value.length !== 2) return wrong(problems, path, "a rank range [best, worst]", value);
@@ -489,7 +515,7 @@ const rankRange: Check = (value, path, problems) => {
 };
 
 const extra: Check = (value, path, problems) => {
-  record(nullable((v, p, ps) => (typeof v === "string" ? undefined : num(v, p, ps))))(value, path, problems);
+  record("extra", nullable((v, p, ps) => (typeof v === "string" ? undefined : num(v, p, ps))))(value, path, problems);
   if (isObject(value) && Object.keys(value).length > 3) problems.push({ code: "bad_shape", path, message: "At most 3 extra values." });
 };
 
@@ -503,10 +529,10 @@ const metricCell: Check = (value, path, problems) => {
 /** A ranking or intervals row: "value" with one metric, "by_metric" with `metrics`. */
 const valueRow = (multi: boolean) =>
   obj({
-    id: str(),
+    id: key("id"),
     label: str(),
     [multi ? "value?" : "value"]: num,
-    [multi ? "by_metric" : "by_metric?"]: record(metricCell),
+    [multi ? "by_metric" : "by_metric?"]: record("by_metric", metricCell),
     "lo?": num,
     "hi?": num,
     "n?": num,
@@ -514,8 +540,8 @@ const valueRow = (multi: boolean) =>
     "rank_range?": rankRange,
     "tone?": oneOf(TONES),
     "words?": str(),
-    "group?": str(),
-    "facet?": str(),
+    "group?": key("group"),
+    "facet?": key("facet"),
     "ref?": str(),
     "extra?": extra,
   });
@@ -549,8 +575,8 @@ const envelope = (data: Check, top: boolean) =>
     summary: str(MAX_SUMMARY),
     "metric?": metric,
     "metrics?": metricList,
-    "metric_default?": str(),
-    "highlight?": arr(str()),
+    "metric_default?": key("metric_default"),
+    "highlight?": arr(key("highlight")),
     "note?": str(),
     data,
   });
@@ -561,19 +587,19 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
   intervals: (multi) => obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow(multi)), "facet_label?": str(), "show_extra?": oneOf(["details", "row"]) }),
   ladder: (multi) =>
     obj({
-      order: arr((value, path, problems) => (Array.isArray(value) ? arr(str())(value, path, problems) : str()(value, path, problems))),
+      order: arr((value, path, problems) => (Array.isArray(value) ? arr(key("order"))(value, path, problems) : key("order")(value, path, problems))),
       members: arr(
-        obj({ id: str(), label: str(), values: record(nullable(num)), "value?": num, [multi ? "by_metric" : "by_metric?"]: record(metricCell), "items?": record(record(nullable(num))), "tone?": oneOf(TONES), "words?": str(), "ref?": str() }),
+        obj({ id: key("id"), label: str(), values: record("values", nullable(num)), "value?": num, [multi ? "by_metric" : "by_metric?"]: record("by_metric", metricCell), "items?": record("items", record("items", nullable(num))), "tone?": oneOf(TONES), "words?": str(), "ref?": str() }),
       ),
       "value_label?": str(),
     }),
-  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
-  series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select"]), rows: arr(key("rows")), columns: arr(key("columns")), cells: arr(arr(heatCell)) }),
+  series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: key("id"), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
   scatter: () =>
     obj({
       x: axis,
       y: axis,
-      points: arr(obj({ id: str(), x: num, y: num, "label?": str(), "group?": str(), "count?": num, "x_lo?": num, "x_hi?": num, "y_lo?": num, "y_hi?": num, "facet?": str(), "ref?": str() })),
+      points: arr(obj({ id: key("id"), x: num, y: num, "label?": str(), "group?": key("group"), "count?": num, "x_lo?": num, "x_hi?": num, "y_lo?": num, "y_hi?": num, "facet?": key("facet"), "ref?": str() })),
       "diagonal?": oneOf([true, false]),
       "frontier?": oneOf([true, false]),
       "labels?": oneOf(["auto", "all", "frontier", "none"]),
@@ -589,14 +615,14 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       "facet_label?": str(),
       "group_label?": str(),
       "stack?": oneOf(["up", "across"]),
-      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "groups?": arr(str()), "facet?": str(), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+      rows: arr(obj({ id: key("id"), label: str(), values: arr(nullable(num)), "groups?": arr(key("groups")), "facet?": key("facet"), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
     }),
   bump: () =>
     obj({
-      columns: arr(str()),
+      columns: arr(key("columns")),
       "show?": oneOf(["rank", "value"]),
       "better?": arr(oneOf(["higher", "lower"])),
-      rows: arr(obj({ id: str(), label: str(), values: arr(nullable(num)), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+      rows: arr(obj({ id: key("id"), label: str(), values: arr(nullable(num)), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
     }),
 };
 
@@ -772,6 +798,7 @@ function checkMeaning(view: View, path: string, problems: Problem[], parent?: Me
     case "bump": {
       const { columns, rows, better } = view.data;
       unique(rows, "rows");
+      if (!columns.length) push("bad_shape", `${path}/data/columns`, "A bump view needs at least one column.");
       if (better && better.length !== columns.length) push("bad_shape", `${path}/data/better`, `${columns.length} columns but ${better.length} directions.`);
       rows.forEach((row, i) => {
         if (row.values.length !== columns.length) push("bad_shape", `${path}/data/rows/${i}/values`, `${columns.length} columns but ${row.values.length} values.`);

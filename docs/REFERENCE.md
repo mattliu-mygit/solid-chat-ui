@@ -346,7 +346,7 @@ resampling the 5 items". Rows, lines, and cells may carry a `tone` (`good`, `bad
 | `scatter` | points, identical ones merged and counted, with an optional agreement diagonal, Pareto frontier, log axes, and lines joining a group's points | `x`, `y` (`{ label, unit?, min?, max?, scale?, better? }`), `points: [{ id, x, y, label?, group?, count?, x_lo?, x_hi?, y_lo?, y_hi?, facet? }]`, `diagonal?`, `frontier?`, `labels?`, `connect?: "group" \| "selected"`, `intervals?: "all" \| "selected" \| "none"` |
 | `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
 | `dist` | each row's raw values: dots, counts of discrete scores, a box, or a raincloud | `rows: [{ id, label, values, groups?, facet? }]`, `mode?`, `levels?`, `facet_label?`, `group_label?`, `stack?: "up" \| "across"` |
-| `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns`, `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
+| `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns` (at least one), `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
 | `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict?` (leave it out when the leaderboard's title gives the answer), `leaderboard?` (a ranking view), `views?` |
 
 #### Several metrics
@@ -449,8 +449,12 @@ problems: [{ code, path, message }], title?, summary? }`, with a JSON Pointer `p
 `unknown_field`, `wrong_type`, `not_finite`, `bad_value`, `too_long`, `duplicate_id`, `bad_shape`
 (lengths that don't match, a matrix whose columns aren't its rows), `bad_range` (`lo` above `hi`),
 `bad_time`. It also checks that metric ids exist and are unique, that rows give `by_metric` with
-`metrics` and `value` without, that log axes have only values above 0, and that a matrix is
-symmetric. Its module imports nothing
+`metrics` and `value` without, that log axes have only values above 0, that a matrix is
+symmetric, and that a bump view has at least one column. It rejects (`bad_value`) any id, metric
+id, rung, heatmap row or column, bump column, group, facet, `highlight` or `metric_default` entry,
+or key of `by_metric`, `values`, `items`, or `extra` that is a name every JavaScript object already
+has (`Object.prototype`'s, such as `constructor`, `toString`, `__proto__`): the charts look these up
+in plain objects and would find the built-in instead. Its module imports nothing
 from Solid. A view's JSON may be up to 1 MB (`MAX_VIEW_BYTES`); nothing else is limited.
 `parseViewBlocks(markdown)` returns each `ditto-view` block with its `source`, `start` and `end`
 offsets, `closed`, and its `result` once closed.
