@@ -130,3 +130,14 @@ body {
 .g-switcher-panel legend {
   font-weight: 600;
 }
+
+.g-edges {
+  display: grid;
+  gap: 16px;
+}
+
+/* As wide as Golem's side panel. */
+.g-side-panel {
+  inline-size: 430px;
+  max-inline-size: 100%;
+}

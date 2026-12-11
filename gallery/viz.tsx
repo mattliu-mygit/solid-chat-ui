@@ -6,13 +6,13 @@ import { Markdown } from "../src";
 import { validateView, ViewBlock, ViewFigure, type View } from "../src/viz";
 import { Study, studyOnly, Switcher, themes } from "./study";
 import { STUDY } from "./study-fixtures";
-import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
+import { agreement, bump, counts, edges, edgeValues, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
 
 // The viz gallery: every view kind with the judge-ladder study's data, in a light and a dark theme,
 // an experiment drawn compact (as in chat) and full (as in a panel), and an agent's reply with
 // ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView. At the top,
 // Golem's judge study, full or compact as the dev switcher picks (gallery/study.tsx).
-for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, ...STUDY.map(([, view]) => view)]) {
+for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, edges, edgeValues, ...STUDY.map(([, view]) => view)]) {
   const result = validateView(view);
   if (!result.ok) throw new Error(`${view.title}: ${JSON.stringify(result.problems)}`);
 }
@@ -60,6 +60,20 @@ function Theme(props: { mode: "light" | "dark" }) {
       <p class="g-note" role="status">
         {picked() ? `Picked: ${picked()}` : "Nothing picked yet."}
       </p>
+      <Section title="values at the axis ends, full and compact 430 pixels wide (a side panel)">
+        <div class="g-edges" data-edges="">
+          <For each={[edges, edgeValues, { ...edgeValues, title: "Pass rates at the axis ends, as boxes", data: { ...edgeValues.data, mode: "box" as const } }]}>
+            {(view) => (
+              <>
+                <ViewFigure view={view} mode="full" />
+                <div class="g-side-panel">
+                  <ViewFigure view={view} />
+                </div>
+              </>
+            )}
+          </For>
+        </div>
+      </Section>
       <Section title="experiment, full: one metric picker and one highlight for every view">
         <ViewFigure view={{ ...experiment, title: "Which judge orders the quality ladder best, in full" }} mode="full" />
       </Section>

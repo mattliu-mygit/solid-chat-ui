@@ -457,9 +457,21 @@
 
 .dt-track {
   display: block;
-  inline-size: 100%;
   block-size: 20px;
   overflow: visible;
+}
+
+/*
+ * The plot of a row: a mark is centered on its value, so a value at an axis end draws half its mark
+ * past the end. The plot ends this far inside its column, the half-width of the largest mark (a
+ * highlighted row's 7px marker), so the mark stays clear of the label and the value beside it.
+ * Raise it with the marker sizes in Rows.tsx and Dist.tsx.
+ */
+.dt-track,
+.dt-dist-track {
+  --dt-mark-room: 7px;
+  inline-size: calc(100% - 2 * var(--dt-mark-room));
+  margin-inline: var(--dt-mark-room);
 }
 
 .dt-track text,
@@ -530,7 +542,6 @@
 
 .dt-dist-track {
   display: block;
-  inline-size: 100%;
   overflow: visible;
 }
 

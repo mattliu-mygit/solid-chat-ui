@@ -390,6 +390,41 @@ export const experiment: ExperimentView = {
   },
 };
 
+// ---- 0.5.3: values at the axis ends ----
+
+/** Values and ranges at both ends of a fixed 0 to 1 axis, as Golem's side panel draws "6 of 6 pairs": every mark stays clear of the label and the value. */
+export const edges: RankingView = {
+  ditto_view: 2,
+  kind: "ranking",
+  title: "Rung pairs ahead, at the axis ends",
+  summary: "opus-4-8-high orders all 6 rung pairs right; qwen-4-coder orders none.",
+  metric: { label: "rung pairs ahead", better: "higher", min: 0, max: 1 },
+  data: {
+    rows: [
+      { id: "j_opus48_high", label: "claude-opus-4-8-high", value: 1, lo: 0.8, hi: 1, count: "6 of 6 pairs", tone: "good", words: "ahead" },
+      { id: "j_gpt56", label: "gpt-5.6-sol", value: 0.83, lo: 0.6, hi: 1, count: "5 of 6 pairs", tone: "good", words: "ahead" },
+      { id: "j_swe2", label: "swe-2-medium", value: 0.17, lo: 0, hi: 0.4, count: "1 of 6 pairs", tone: "bad", words: "behind" },
+      { id: "j_qwen4", label: "qwen-4-coder", value: 0, lo: 0, hi: 0.2, count: "0 of 6 pairs", tone: "bad", words: "behind" },
+    ],
+  },
+};
+
+/** Values at the ends of a fixed 0 to 1 axis, drawn as dots; the gallery draws them as boxes too. */
+export const edgeValues: DistView = {
+  ditto_view: 2,
+  kind: "dist",
+  title: "Pass rates at the axis ends",
+  summary: "Most tasks pass every time or never.",
+  metric: { label: "pass rate", min: 0, max: 1 },
+  data: {
+    mode: "points",
+    rows: [
+      { id: "all", label: "passes every time", values: [1, 1, 1, 0.9] },
+      { id: "none", label: "never passes", values: [0, 0, 0.1] },
+    ],
+  },
+};
+
 /** An agent's chat reply with one view, and one that fails the check. */
 export const REPLY = `Here is how the judges order the ladder:
 

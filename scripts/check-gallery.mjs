@@ -18,6 +18,27 @@ const fail = (message) => {
   failed = true;
   console.log(`FAIL ${message}`);
 };
+/**
+ * Rows whose marks reach past their plot's grid column, as "figure / row: 5px". A dot at an axis end
+ * is centered on the end, so the plot must leave room for half of it before the label or the value.
+ */
+const markOverflows = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".dt-row :is(.dt-track, .dt-dist-track)")].flatMap((track) => {
+      const box = track.getBoundingClientRect();
+      const style = getComputedStyle(track);
+      const [left, right] = [box.left - parseFloat(style.marginLeft), box.right + parseFloat(style.marginRight)];
+      const past = Math.max(0, ...[...track.querySelectorAll("path, circle, rect, line")].map((mark) => {
+        const at = mark.getBoundingClientRect();
+        return Math.max(left - at.left, at.right - right);
+      }));
+      if (past <= 0.5) return [];
+      const view = track.closest(".dt-view");
+      const figure = `${view?.querySelector(".dt-title")?.textContent?.trim()} (${view?.getAttribute("data-mode")})`;
+      const row = track.closest(".dt-row")?.getAttribute("aria-label")?.split(":")[0];
+      return [`${figure} / ${row}: ${past.toFixed(1)}px`];
+    }),
+  );
 
 for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   // Chromium through the installed Google Chrome, so the check needs no browser download.
@@ -225,6 +246,16 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if ((await focusedName()) !== "claude-sonnet-5-5-medium × claude-opus-4-8-medium: 0.82 weighted kappa") fail(`${name} viz: the matrix's arrow keys left the lower triangle (focus on ${await focusedName()})`);
   await page.keyboard.press("Enter");
   if (!(await matrix.locator(".dt-details").textContent())?.includes("exact agreement 0.85")) fail(`${name} viz: Enter on a matrix cell didn't write its extra values`);
+  // Marks at the axis ends stay in the plot's column, full and compact, best first and worst first,
+  // and with the row at the end highlighted, which draws its dot larger.
+  const overflowsBefore = await markOverflows(page);
+  for (const figure of await vizLight.getByRole("figure", { name: "Rung pairs ahead, at the axis ends", exact: true }).all()) {
+    await figure.getByRole("button", { name: "Order Best first" }).click();
+    await figure.getByRole("button", { name: /^Rank 1\. claude-opus-4-8-high/ }).click();
+  }
+  const overflows = [...new Set([...overflowsBefore, ...(await markOverflows(page))])];
+  if (overflows.length) fail(`${name} viz: marks reach past the plot into the label or value column: ${overflows.slice(0, 8).join("; ")}${overflows.length > 8 ? ` and ${overflows.length - 8} more` : ""}`);
+  else console.log(`ok ${name} viz: marks at the axis ends stay in the plot, both orders, full and compact`);
   if (errors.length) fail(`${name} viz page errors: ${errors.join("; ")}`);
   else console.log(`ok ${name} viz: keyboard paths, no page errors`);
   await page.screenshot({ path: `${out}/ditto-viz-gallery-${name}.png`, fullPage: true });
@@ -244,6 +275,8 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
     return found;
   });
   if (compactViolations.length) fail(`${name} viz compact axe: ${compactViolations.join("; ")}`);
+  const compactOverflows = await markOverflows(page);
+  if (compactOverflows.length) fail(`${name} viz compact: marks reach past the plot into the label or value column: ${compactOverflows.slice(0, 8).join("; ")}`);
   if ((await steps.getByRole("button", { name: /^Rank / }).count()) !== 5 || !(await steps.getByText("And 15 more; Maximize shows every one.").isVisible())) fail(`${name} viz: the compact leaderboard didn't show its first 5 rows and say how many more`);
   const maximize = steps.getByRole("button", { name: "Maximize" });
   await maximize.focus();
