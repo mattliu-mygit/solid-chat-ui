@@ -104,16 +104,22 @@
   font-weight: var(--sc-weight-strong);
 }
 
-/* The title, with Maximize at its end when the view is compact. */
+/* The title, with its one quiet row of actions at its end: Table and, compact, Maximize. */
 .dt-caption-head {
   display: flex;
-  align-items: start;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--sc-space-2);
 }
 
-.dt-maximize {
+.dt-actions {
+  display: flex;
   flex: none;
+  gap: var(--sc-space-3);
+}
+
+.dt-action {
+  font-size: var(--sc-size-sm);
 }
 
 /* Read by screen readers, not drawn: a compact view's picker labels. */
@@ -150,9 +156,7 @@
 .dt-box {
   overflow: auto;
   max-block-size: var(--dt-box-max-height, 26rem);
-  border: var(--sc-border-width) solid var(--sc-border);
-  border-radius: var(--sc-radius);
-  padding: var(--sc-space-2);
+  padding-block: var(--sc-space-1);
 }
 
 .dt-view[data-mode="full"] .dt-box {
@@ -193,10 +197,10 @@
   font-size: var(--sc-size-sm);
 }
 
-.dt-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sc-space-2);
+/* The hint on how to pick a mark shows only while the keyboard is in the view, so a panel of
+   charts doesn't say it under every one; a picked mark's details always show. */
+.dt-view:not(:has(:focus-visible)) > .dt-details:not([data-picked]) {
+  display: none;
 }
 
 .dt-tone {
@@ -508,10 +512,6 @@
 
 .dt-muted {
   opacity: 0.3;
-}
-
-.dt-count {
-  color: var(--sc-text-muted);
 }
 
 /* dist */
@@ -887,11 +887,9 @@
 
 /* experiment */
 
+/* No border of its own: it usually sits in the app's card, and its leaderboard draws inside it. */
 .dt-experiment {
   gap: var(--sc-space-3);
-  padding: var(--sc-space-3);
-  border: var(--sc-border-width) solid var(--sc-border);
-  border-radius: var(--sc-radius);
 }
 
 .dt-facts {

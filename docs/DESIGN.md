@@ -79,6 +79,12 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
   - distributions: one row per judge, its scores side by side, colored by rung.
   The losing variants left the gallery, and the format options only they used, heatmap
   `numbers: "none"` and scatter `intervals: "none"`, left the library before release.
+- 2026-12-11: from [ux-principles.md](ux-principles.md), `solid-ditto` 0.5.0 quiets a panel of
+  charts: "Table" and "Maximize" sit in one quiet row at the title's end instead of a button under
+  each chart; the chart box and the experiment lose their borders, so a chart in an app's card is
+  one box deep; the hint on picking a mark shows only while the keyboard is in the view; rows
+  without groups draw gray marks; and a row with a `count` ("4 of 6") shows it in place of its
+  value.
 
 ## Follow the frontier agents
 

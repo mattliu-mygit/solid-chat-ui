@@ -238,7 +238,7 @@ cells. The fallback form of every other kind, and a kind of its own for anything
 ### What every kind gets for free
 
 - `summary` above the chart; `title` as the figure's accessible name.
-- A "Show as table" button under each chart that swaps in the table form (and back), like
+- A "Table" action (named "Show as table") at the title's end that swaps in the table form (and back), like
   ChatGPT's "View as table". The table is the same data, so a screen-reader user never needs the SVG.
 - Each pickable mark is a focusable button with a full `aria-label` ("2. claude-sonnet-5-5-medium:
   2.1 points, gap partial − plausible"). Click or Enter selects it and writes its values in a line

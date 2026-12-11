@@ -471,19 +471,25 @@ offsets, `closed`, and its `result` once closed.
 JSON that doesn't check yet shows "Drawing chart…". A view that fails shows its title, summary,
 every problem, and its raw JSON (not for one over 1 MB).
 
-Every view shows its title and summary above the chart, sits in a box that scrolls and that a drag
-handle (or its arrow keys, Home to reset) makes taller, and has "Show as table". Marks are buttons
-with their whole meaning in their names; a click or Enter writes their values under the chart.
+Every view shows its title and summary above the chart, with one quiet row of actions at the
+title's end: "Table" (named "Show as table"), which swaps the chart for its table and back, and,
+compact, "Maximize". The chart sits in a box with no border that scrolls and that a drag handle (or
+its arrow keys, Home to reset) makes taller. Marks are buttons with their whole meaning in their
+names; a click or Enter writes their values under the chart. The hint on how to pick a mark shows
+only while the keyboard focus is in the view, so a panel of charts doesn't repeat it. Rows without
+groups draw gray marks: the tone word, not the mark's color, carries the meaning. A ranking or
+intervals row with a `count` ("4 of 6") shows it in place of its value; the value stays in the row's
+name, its details, and the table.
 Lines and groups are picked from a numbered legend; the heatmap is one Tab stop moved with the
 arrow keys. Nothing shows on hover alone.
 
-Compact is drawn to fit a side panel 360 to 520 pixels wide; "Maximize", beside the title, shows
+Compact is drawn to fit a side panel 360 to 520 pixels wide; "Maximize", at the title's end, shows
 everything. A compact view shows:
 
 - the first 5 rows of a ranking, intervals, dist, heatmap, or table, and of a ladder's legend (every
   line still draws), plus a highlighted row past them, then "And 15 more; Maximize shows every one";
 - labels and word columns on one line ending in "…", with the whole text in each row's name and
-  details, and no count beside a ranking's value;
+  details;
 - fewer axis ticks on the same axis ends, and no range columns in "Show as table";
 - no metric line, summary note, or note under the chart, and no notes under scatter, dist, or bump;
 - the metric picker and the order button on one row, their labels for screen readers only;

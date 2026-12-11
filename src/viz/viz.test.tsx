@@ -44,6 +44,23 @@ describe("ViewFigure", () => {
     expect(onPick).toHaveBeenCalledWith("step:j_swe2");
   });
 
+  it.each(["compact", "full"] as const)("shows a row's count in place of its value, %s", (mode) => {
+    const view: View = { ditto_view: 2, kind: "ranking", title: "Counts", summary: "a orders 4 of 6 pairs right.", metric: { label: "pairs right", better: "higher" }, data: { rows: [ { id: "a", label: "a", value: 0.667, count: "4 of 6" }, { id: "b", label: "b", value: 0.333, count: "2 of 6" } ] } };
+    render(() => <ViewFigure view={view} mode={mode} />);
+    const value = figure("Counts").querySelector(".dt-value")!;
+    expect(value).toHaveTextContent(/^4 of 6$/);
+    expect(within(figure("Counts")).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/0\.67 pairs right \(4 of 6\)/);
+    expect(figure("Counts").querySelector(".dt-details")).not.toHaveAttribute("data-picked");
+    click(within(figure("Counts")).getAllByRole("button", { name: /^Rank / })[0]);
+    expect(figure("Counts").querySelector(".dt-details")).toHaveAttribute("data-picked");
+  });
+
+  it("puts Table and Maximize in one row beside the title", () => {
+    render(() => <ViewFigure view={intervals} />);
+    const head = figure(intervals.title).querySelector(".dt-caption-head")!;
+    expect(within(head as HTMLElement).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["Show as table", "Maximize"]);
+  });
+
   it("swaps the chart for its table and back", () => {
     render(() => <ViewFigure mode="full" view={intervals} />);
     const box = figure(intervals.title);

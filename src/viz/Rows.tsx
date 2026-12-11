@@ -5,11 +5,11 @@ import type { IntervalsView, Metric, MetricValue, RankingView, ValueRow } from "
 
 const percent = (value: number) => `${Math.min(100, Math.max(0, value)).toFixed(2)}%`;
 
-/** A small marker drawn at a percentage across a row's track. */
-function Marker(props: { at: string; index: number; size?: number; muted?: boolean }) {
+/** A small marker drawn at a percentage across a row's track, in its group's color or `color`. */
+function Marker(props: { at: string; index: number; color?: string; size?: number; muted?: boolean }) {
   return (
     <svg x={props.at} y="50%" overflow="visible" class={{ "dt-marker": true, "dt-muted": props.muted }}>
-      <path d={shapePath(shapeOf(props.index), 0, 0, props.size ?? 5)} fill={seriesColor(props.index)} />
+      <path d={shapePath(shapeOf(props.index), 0, 0, props.size ?? 5)} fill={props.color ?? seriesColor(props.index)} />
     </svg>
   );
 }
@@ -29,8 +29,8 @@ interface Entry {
  * the words, and the table follow it. Rows with a facet draw in one panel per facet on the same
  * axis. A click or Enter highlights a row, writes its values under the chart, and highlights the
  * same id in every other view the figure draws. Compact, the first 5 rows show (and the highlighted
- * one), labels and word columns end in "…" with the whole text in the row's name and details, and
- * counts beside the values are left out.
+ * one), and labels and word columns end in "…" with the whole text in the row's name and details.
+ * A row's count, when it has one, shows in place of its value in both.
  */
 export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContext }) {
   const m = useMetric(
@@ -63,6 +63,8 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
   });
   const groups = createMemo(() => [...new Set(props.view.data.rows.flatMap((row) => (row.group ? [row.group] : [])))]);
   const groupIndex = (row: ValueRow) => (row.group ? groups().indexOf(row.group) : 0);
+  /** A mark's color: its group's when rows have groups; else gray, since one color for every row means nothing and the tone word carries the meaning. */
+  const markColor = (row: ValueRow) => (groups().length ? seriesColor(groupIndex(row)) : "var(--dt-neutral)");
   const axis = createMemo(() => {
     const values = props.view.data.rows.flatMap((row) => {
       const c = cell(row);
@@ -96,9 +98,11 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
   const wordy = createMemo(() => rowExtras().some((key) => props.view.data.rows.some((row) => typeof row.extra?.[key] === "string")));
   /** Compact, the rank column is wide enough for "1–14" and the value column for a tone word only when a row has one. */
   const rankRanges = createMemo(() => props.view.data.rows.some((row) => cell(row).rank_range));
+  /** A count such as "12 of 18" takes the value's place and needs a wider compact column. */
+  const counts = createMemo(() => props.view.data.rows.some((row) => cell(row).count));
   const toneWords = createMemo(() => props.view.data.rows.some((row) => toneWord(toned(cell(row)).tone, toned(cell(row)).words)));
   const gridStyle = () => ({
-    ...(compact() && { "--dt-value-compact": toneWords() ? "6.5rem" : "2.75rem", "--dt-rank-compact": rankRanges() ? "2.25rem" : "1.5rem" }),
+    ...(compact() && { "--dt-value-compact": `${(toneWords() ? 3.75 : 0) + (counts() ? 4 : 2.75)}rem`, "--dt-rank-compact": rankRanges() ? "2.25rem" : "1.5rem" }),
     ...(rowExtras().length && { "--dt-extras": String(rowExtras().length), ...(wordy() ? { "--dt-extra-min": "12rem", "--dt-extra-max": "12rem", "--dt-value-max": "4.5rem", "--dt-track-min": "7rem" } : {}) }),
   });
   const anyOn = () => props.view.data.rows.some(on);
@@ -234,17 +238,15 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                             <For each={axis().ticks}>{(tick) => <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1="0" y2="100%" />}</For>
                             <Show when={reference()}>{(ref) => <line class="dt-reference" x1={x(ref().value)} x2={x(ref().value)} y1="0" y2="100%" />}</Show>
                             <Show when={c().value !== null && c().lo !== undefined && c().hi !== undefined}>
-                              <line class={{ "dt-range": true, "dt-muted": anyOn() && !on(entry.row) }} x1={x(c().lo!)} x2={x(c().hi!)} y1="50%" y2="50%" stroke={seriesColor(groupIndex(entry.row))} />
+                              <line class={{ "dt-range": true, "dt-muted": anyOn() && !on(entry.row) }} x1={x(c().lo!)} x2={x(c().hi!)} y1="50%" y2="50%" stroke={markColor(entry.row)} />
                             </Show>
                             <Show when={c().value !== null}>
-                              <Marker at={x(c().value!)} index={groupIndex(entry.row)} size={on(entry.row) ? 7 : 5} muted={anyOn() && !on(entry.row)} />
+                              <Marker at={x(c().value!)} index={groupIndex(entry.row)} color={markColor(entry.row)} size={on(entry.row) ? 7 : 5} muted={anyOn() && !on(entry.row)} />
                             </Show>
                           </svg>
                           <span class="dt-value">
-                            {formatNumber(c().value, decimals())}
-                            <Show when={!compact() && c().count}>
-                              {(count) => <span class="dt-count"> ({count()})</span>}
-                            </Show>{" "}
+                            {/* A count such as "4 of 6" stands in for its value: from few items, it says more than 0.67. The value stays in the row's name, its details, and the table. */}
+                            {c().count ?? formatNumber(c().value, decimals())}{" "}
                             <ToneWord tone={toned(c()).tone} words={toned(c()).words} />
                           </span>
                           <For each={rowExtras()}>{(key) => <span class={{ "dt-extra": true, "dt-extra-words": wordy() }}>{extraText(entry.row, key)}</span>}</For>

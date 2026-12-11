@@ -107,7 +107,11 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
           <span class="dt-title" id={`${id}-title`}>
             {props.view.title}
           </span>
-          <Maximize ctx={props.ctx} />
+          <Show when={props.ctx.openLarger}>
+            <span class="dt-actions">
+              <Maximize ctx={props.ctx} />
+            </span>
+          </Show>
         </span>
         <span class="dt-summary" id={`${id}-summary`}>
           {props.view.summary}

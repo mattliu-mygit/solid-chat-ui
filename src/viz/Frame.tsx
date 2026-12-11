@@ -254,11 +254,11 @@ export function Pickers(props: { metrics: MetricDef[]; active?: MetricDef; sorta
   );
 }
 
-/** Maximize, beside a compact view's title: the app's larger place for the view, or the dialog. */
+/** Maximize, in a compact view's action row beside its title: the app's larger place for the view, or the dialog. */
 export function Maximize(props: { ctx: ViewContext }) {
   return (
     <Show when={props.ctx.openLarger}>
-      <button type="button" class="sc-button dt-maximize" onClick={() => props.ctx.openLarger?.()}>
+      <button type="button" class="sc-link dt-action" onClick={() => props.ctx.openLarger?.()}>
         Maximize
       </button>
     </Show>
@@ -291,10 +291,12 @@ export interface FrameProps {
 }
 
 /**
- * Every chart view's frame: the title with "Maximize" beside it and the one-sentence summary above,
- * the chart in a box that scrolls and that a drag or the arrow keys make taller, the picked mark's
- * details under it, then "Show as table", and the note. Compact, the metric line, the summary's
- * note, and the note under the chart are left out; the larger view has them.
+ * Every chart view's frame: the title with one quiet row of actions beside it ("Table", which swaps
+ * the chart for its table, and, compact, "Maximize") and the one-sentence summary above, the chart
+ * in a box that scrolls and that a drag or the arrow keys make taller, then the picked mark's
+ * details, and the note. The hint on how to pick a mark shows only while the keyboard focus is in
+ * the view, so a panel of charts doesn't repeat it under each one. Compact, the metric line, the
+ * summary's note, and the note under the chart are left out; the larger view has them.
  */
 export function Frame(props: FrameProps) {
   const id = createUniqueId();
@@ -346,7 +348,16 @@ export function Frame(props: FrameProps) {
           <span class="dt-title" id={`${id}-title`}>
             {props.view.title}
           </span>
-          <Maximize ctx={props.ctx} />
+          <Show when={props.table || props.ctx.openLarger}>
+            <span class="dt-actions">
+              <Show when={props.table}>
+                <button type="button" class="sc-link dt-action" aria-label={asTable() ? "Show as chart" : "Show as table"} onClick={() => setAsTable(!asTable())}>
+                  {asTable() ? "Chart" : "Table"}
+                </button>
+              </Show>
+              <Maximize ctx={props.ctx} />
+            </span>
+          </Show>
         </span>
         <span class="dt-summary" id={`${id}-summary`}>
           {props.summary ?? props.view.summary}
@@ -383,17 +394,10 @@ export function Frame(props: FrameProps) {
         onPointerDown={onResizePointer}
       />
       <Show when={!asTable() && props.hint}>
-        <div class="dt-details" aria-live="polite">
+        <div class="dt-details" data-picked={props.picked ? "" : undefined} aria-live="polite">
           <Show when={props.picked} fallback={<span class="dt-hint">{props.hint}</span>}>
             {props.details}
           </Show>
-        </div>
-      </Show>
-      <Show when={props.table}>
-        <div class="dt-actions">
-          <button type="button" class="sc-button" onClick={() => setAsTable(!asTable())}>
-            {asTable() ? "Show as chart" : "Show as table"}
-          </button>
         </div>
       </Show>
       <Show when={!compact() && props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
