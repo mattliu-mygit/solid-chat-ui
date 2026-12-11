@@ -42,6 +42,9 @@ you pass and call you back when the user acts.
   `ditto-view` code fence in an agent's Markdown reply becomes a chart, with "Drawing chart…" in
   its place while the reply streams.
   `AGENT_GUIDE` is the format as one page of Markdown, for an agent's prompt.
+- 📐 **Made for side panels.** In a chat message, or in any place narrower than 560 pixels, a
+  chart draws compact: the first 5 rows and "and N more", shortened labels, fewer ticks, and one
+  row of controls. "Maximize" shows everything, in your own panel or a dialog.
 - 🔢 **The app computes, Ditto draws.** The charts take every number from you, including ranges
   and rank ranges ("1–4" when a row isn't clearly first), so an experiment reads the same in every
   app. Several metrics share one picker and a Best first / Worst first order.

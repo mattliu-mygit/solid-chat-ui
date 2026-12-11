@@ -1,57 +1,41 @@
-import { createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { ViewFigure } from "../src/viz";
-import { VARIANTS } from "./study-fixtures";
+import { STUDY } from "./study-fixtures";
 
-// The viz-variants prototype: Golem's judge study drawn today ("now") and in variants, picked with a
-// dev switcher whose choice lives in the URL: ?agreement=B&scatter=A&rest=ladder. ?focus=agreement
-// draws only that chart, at the top of each theme, so a 1440x900 window shows it above the fold;
-// picking another chart's variant moves the focus to it. ?focus=all draws the three charts alone.
+// Golem's judge study at the top of the viz gallery, drawn full or compact as a dev switcher picks;
+// the choice lives in the URL (?mode=compact). Full figures narrower than 560px draw compact on
+// their own, so a narrow window shows what a side panel shows. ?study draws only the study, and
+// ?theme=light or ?theme=dark only that theme, so a screenshot at a given width shows one column.
 
-type Chart = keyof typeof VARIANTS;
-const CHARTS = Object.keys(VARIANTS) as Chart[];
-
+type Mode = "compact" | "full";
 const params = new URLSearchParams(location.search);
-const initial = Object.fromEntries(CHARTS.map((chart) => [chart, params.get(chart) ?? VARIANTS[chart].variants[0][0]])) as Record<Chart, string>;
-const [choice, setChoice] = createSignal(initial);
-const [focus, setFocus] = createSignal(params.get("focus"));
+const [mode, setMode] = createSignal<Mode>(params.get("mode") === "compact" ? "compact" : "full");
 
-/** Whether the page draws only the study (with ?focus). */
-export const studyOnly = params.get("focus") !== null;
+/** Whether the page draws only the study (with ?study). */
+export const studyOnly = params.has("study");
+/** The themes the page draws: both, or the one ?theme names. */
+export const themes = (["light", "dark"] as const).filter((theme) => !params.has("theme") || params.get("theme") === theme);
 
-function pick(chart: Chart, letter: string) {
-  setChoice({ ...choice(), [chart]: letter });
-  const next = new URLSearchParams(location.search);
-  next.set(chart, letter);
-  // With one chart in focus, picking another chart's variant shows that chart instead.
-  if (focus() !== null && focus() !== "all") {
-    setFocus(chart);
-    next.set("focus", chart);
-  }
-  history.replaceState(null, "", `?${next}`);
+function pick(next: Mode) {
+  setMode(next);
+  const url = new URLSearchParams(location.search);
+  url.set("mode", next);
+  history.replaceState(null, "", `?${url}`);
 }
 
-/** The study's charts in the variants the URL picks, inside one theme. */
+/** The study's charts in the mode the switcher picks, inside one theme. */
 export function Study() {
-  const charts = () => {
-    const only = focus();
-    return only && only !== "all" && CHARTS.includes(only as Chart) ? [only as Chart] : CHARTS;
-  };
   return (
-    <For each={charts()}>
-      {(chart) => {
-        const found = () => VARIANTS[chart].variants.find(([letter]) => letter === choice()[chart]) ?? VARIANTS[chart].variants[0];
-        return (
-          <section class="g-section" data-study={chart}>
-            <h2>
-              {VARIANTS[chart].name} · {found()[0]}: {found()[1]}
-            </h2>
-            {/* Keyed by the letter, so a switch draws the variant fresh, with its own highlight. */}
-            <For each={[found()]} keyed={(variant) => variant[0]}>
-              {(variant) => <ViewFigure view={untrack(variant)[2]} mode="full" />}
-            </For>
-          </section>
-        );
-      }}
+    <For each={STUDY}>
+      {([name, view]) => (
+        <section class="g-section" data-study={name}>
+          <h2>Study · {name}</h2>
+          {/* Keyed by the mode, so a switch draws the figure fresh. */}
+          <For each={[mode()]} keyed>
+            {(current) => <ViewFigure view={view} mode={current} />}
+          </For>
+        </section>
+      )}
     </For>
   );
 }
@@ -75,24 +59,20 @@ export function Switcher() {
   return (
     <div class="g-switcher" ref={(element: HTMLDivElement) => (root = element)}>
       <button type="button" class="g-switcher-tab" aria-expanded={open() ? "true" : "false"} onClick={() => setOpen(!open())}>
-        Variants
+        Study: {mode()}
       </button>
       <Show when={open()}>
-        <div class="g-switcher-panel" role="group" aria-label="Variants">
-          <For each={CHARTS}>
-            {(chart) => (
-              <fieldset>
-                <legend>{VARIANTS[chart].name}</legend>
-                <For each={VARIANTS[chart].variants}>
-                  {([letter, words]) => (
-                    <label>
-                      <input type="radio" name={`variant-${chart}`} checked={choice()[chart] === letter} onChange={() => pick(chart, letter)} /> {letter}: {words}
-                    </label>
-                  )}
-                </For>
-              </fieldset>
-            )}
-          </For>
+        <div class="g-switcher-panel" role="group" aria-label="Study mode">
+          <fieldset>
+            <legend>Study mode</legend>
+            <For each={["full", "compact"] as Mode[]}>
+              {(value) => (
+                <label>
+                  <input type="radio" name="study-mode" checked={mode() === value} onChange={() => pick(value)} /> {value === "full" ? "Full (compact below 560px)" : "Compact, as in a side panel"}
+                </label>
+              )}
+            </For>
+          </fieldset>
         </div>
       </Show>
     </div>

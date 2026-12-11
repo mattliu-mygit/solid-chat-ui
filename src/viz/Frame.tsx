@@ -20,7 +20,7 @@ export interface Choice {
 
 /** What a view's parts need from the page around it. */
 export interface ViewContext {
-  /** Shows the view larger: the app's own place for it, or the dialog. Unset inside the larger view. */
+  /** Maximize: shows the view in the app's own place for it, or the dialog. Unset inside the larger view. */
   openLarger?: () => void;
   /** Called with a picked mark's ref; without it, refs are ignored. */
   onPick?: (ref: string) => void;
@@ -28,6 +28,7 @@ export interface ViewContext {
   pickLabel: string;
   /** How many rows tables and heatmaps show before "Show all". */
   rowLimit: number;
+  /** compact: the first COMPACT_ROWS rows, fewer ticks, no secondary captions, controls in one row; full: everything. */
   mode: "compact" | "full";
   choice: Choice;
   /** Inside an experiment that lists metrics: its definitions. Its children follow its picker and draw none of their own. */
@@ -44,8 +45,32 @@ export interface CellModel {
 
 /** A view's table form. The first cell of each row names the row. */
 export interface TableModel {
-  columns: { label: string; numeric?: boolean }[];
+  /** `range` marks a range's low or high column, which a compact table leaves to the details. */
+  columns: { label: string; numeric?: boolean; range?: boolean }[];
   rows: CellModel[][];
+}
+
+/** How many rows, list entries, and table rows a compact view shows before "and N more". */
+export const COMPACT_ROWS = 5;
+/** About how many ticks an axis has: fewer in a compact view, whose chart is narrow. */
+export const tickCount = (ctx: ViewContext) => (ctx.mode === "compact" ? 3 : 5);
+
+/**
+ * The items a view lists: all of them, or in a compact view the first COMPACT_ROWS and any after
+ * them that `keep` says to show, such as the highlighted one, so a pick never disappears.
+ */
+export function firstRows<T>(items: readonly T[], ctx: ViewContext, keep: (item: T) => boolean = () => false): T[] {
+  if (ctx.mode !== "compact" || items.length <= COMPACT_ROWS) return [...items];
+  return items.filter((item, index) => index < COMPACT_ROWS || keep(item));
+}
+
+/** Under a compact list cut to its first rows: how many more there are, and where they are. */
+export function MoreInLarger(props: { total: number; shown: number }) {
+  return (
+    <Show when={props.total > props.shown}>
+      <p class="dt-more">And {props.total - props.shown} more; Maximize shows every one.</p>
+    </Show>
+  );
 }
 
 const MIN_HEIGHT = 96;
@@ -82,16 +107,22 @@ function CellText(props: { cell: CellModel }) {
  * A table that shows its first `limit` rows and says how many there are, with a button that shows
  * every row and one that goes back. Nothing is cut without saying so.
  */
-export function DataTable(props: { model: TableModel; limit: number; label: string }) {
+export function DataTable(props: { model: TableModel; limit: number; label: string; compact?: boolean }) {
   const [all, setAll] = createSignal(false);
-  const shown = () => (all() ? props.model.rows : props.model.rows.slice(0, props.limit));
-  const total = () => props.model.rows.length;
+  /** Compact, the range columns go: the details and each row's name still give the range. */
+  const model = createMemo((): TableModel => {
+    if (!props.compact) return props.model;
+    const keep = props.model.columns.map((column) => !column.range);
+    return { columns: props.model.columns.filter((_, i) => keep[i]), rows: props.model.rows.map((row) => row.filter((_, i) => keep[i])) };
+  });
+  const shown = () => (all() ? model().rows : model().rows.slice(0, props.limit));
+  const total = () => model().rows.length;
   return (
     <>
       <table class="dt-table" aria-label={props.label}>
         <thead>
           <tr>
-            <For each={props.model.columns}>
+            <For each={model().columns}>
               {(column) => (
                 <th scope="col" class={{ "dt-num": column.numeric }}>
                   {column.label}
@@ -175,7 +206,7 @@ export function Pickers(props: { metrics: MetricDef[]; active?: MetricDef; sorta
     <Show when={props.metrics.length > 1 || props.sortable}>
       <div class="dt-pickers" role="group" aria-label={`${props.label}: metric and order`}>
         <Show when={props.metrics.length > 1}>
-          <label class="dt-picker-label" for={`${id}-metric`}>
+          <label class={{ "dt-picker-label": true, "dt-sr-only": props.ctx.mode === "compact" }} for={`${id}-metric`}>
             Metric
           </label>
           <select
@@ -198,7 +229,7 @@ export function Pickers(props: { metrics: MetricDef[]; active?: MetricDef; sorta
           </select>
         </Show>
         <Show when={props.sortable}>
-          <span class="dt-picker-label" id={`${id}-order`}>
+          <span class={{ "dt-picker-label": true, "dt-sr-only": props.ctx.mode === "compact" }} id={`${id}-order`}>
             Order
           </span>
           <button
@@ -215,10 +246,21 @@ export function Pickers(props: { metrics: MetricDef[]; active?: MetricDef; sorta
             {orderWords(props.ctx.choice.order(), props.active)}
           </button>
         </Show>
-        <span class="dt-said" aria-live="polite">
+        <span class={{ "dt-said": true, "dt-sr-only": props.ctx.mode === "compact" }} aria-live="polite">
           {said()}
         </span>
       </div>
+    </Show>
+  );
+}
+
+/** Maximize, beside a compact view's title: the app's larger place for the view, or the dialog. */
+export function Maximize(props: { ctx: ViewContext }) {
+  return (
+    <Show when={props.ctx.openLarger}>
+      <button type="button" class="sc-button dt-maximize" onClick={() => props.ctx.openLarger?.()}>
+        Maximize
+      </button>
     </Show>
   );
 }
@@ -249,9 +291,10 @@ export interface FrameProps {
 }
 
 /**
- * Every chart view's frame: the title and the one-sentence summary above, the chart in a box that
- * scrolls and that a drag or the arrow keys make taller, the picked mark's details under it, then
- * "Show as table" and "Open larger", and the note.
+ * Every chart view's frame: the title with "Maximize" beside it and the one-sentence summary above,
+ * the chart in a box that scrolls and that a drag or the arrow keys make taller, the picked mark's
+ * details under it, then "Show as table", and the note. Compact, the metric line, the summary's
+ * note, and the note under the chart are left out; the larger view has them.
  */
 export function Frame(props: FrameProps) {
   const id = createUniqueId();
@@ -295,17 +338,21 @@ export function Frame(props: FrameProps) {
     handle.addEventListener("pointercancel", stop);
   };
   const metricWords = () => metricLine(props.metric ?? props.view.metric);
+  const compact = () => props.ctx.mode === "compact";
   return (
     <figure class="dt-view" data-kind={props.view.kind} data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
       <figcaption class="dt-caption">
-        <span class="dt-title" id={`${id}-title`}>
-          {props.view.title}
+        <span class="dt-caption-head">
+          <span class="dt-title" id={`${id}-title`}>
+            {props.view.title}
+          </span>
+          <Maximize ctx={props.ctx} />
         </span>
         <span class="dt-summary" id={`${id}-summary`}>
           {props.summary ?? props.view.summary}
         </span>
-        <Show when={props.summaryNote}>{(note) => <span class="dt-metric">{note()}</span>}</Show>
-        <Show when={metricWords()}>{(words) => <span class="dt-metric">{words()}</span>}</Show>
+        <Show when={!compact() && props.summaryNote}>{(note) => <span class="dt-metric">{note()}</span>}</Show>
+        <Show when={!compact() && metricWords()}>{(words) => <span class="dt-metric">{words()}</span>}</Show>
       </figcaption>
       {props.controls}
       {props.top}
@@ -319,7 +366,7 @@ export function Frame(props: FrameProps) {
         aria-label={`${props.view.title}: ${asTable() ? "table" : "chart"}`}
       >
         <Show when={asTable() && props.table} fallback={props.children}>
-          {(table) => <DataTable model={table()()} limit={props.ctx.rowLimit} label={`${props.view.title}, as a table`} />}
+          {(table) => <DataTable model={table()()} limit={compact() ? COMPACT_ROWS : props.ctx.rowLimit} compact={compact()} label={`${props.view.title}, as a table`} />}
         </Show>
       </div>
       <div
@@ -342,19 +389,14 @@ export function Frame(props: FrameProps) {
           </Show>
         </div>
       </Show>
-      <div class="dt-actions">
-        <Show when={props.table}>
+      <Show when={props.table}>
+        <div class="dt-actions">
           <button type="button" class="sc-button" onClick={() => setAsTable(!asTable())}>
             {asTable() ? "Show as chart" : "Show as table"}
           </button>
-        </Show>
-        <Show when={props.ctx.openLarger}>
-          <button type="button" class="sc-button" onClick={() => props.ctx.openLarger?.()}>
-            Open larger
-          </button>
-        </Show>
-      </div>
-      <Show when={props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
+        </div>
+      </Show>
+      <Show when={!compact() && props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
     </figure>
   );
 }

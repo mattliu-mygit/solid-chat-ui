@@ -21,7 +21,7 @@ describe("ViewFigure", () => {
     const box = figure(view.title);
     expect(box).toHaveAccessibleDescription(view.summary);
     expect(within(box).getByText(view.summary)).toBeInTheDocument();
-    expect(within(box).getByRole("button", { name: "Open larger" })).toBeInTheDocument();
+    expect(within(box).getByRole("button", { name: "Maximize" })).toBeInTheDocument();
     expect(within(box).getByRole("separator", { name: `Resize ${view.title}` })).toBeInTheDocument();
     expect(await axeViolations()).toEqual([]);
   });
@@ -29,7 +29,7 @@ describe("ViewFigure", () => {
   it("ranks rows best first, with the full words in each row's name, and Enter or a click writes them under the chart", () => {
     const onPick = vi.fn();
     // Given worst first, drawn best first.
-    render(() => <ViewFigure view={{ ...ranking, data: { rows: [...ranking.data.rows].reverse() } }} onPick={onPick} pickLabel="Open the step" />);
+    render(() => <ViewFigure mode="full" view={{ ...ranking, data: { rows: [...ranking.data.rows].reverse() } }} onPick={onPick} pickLabel="Open the step" />);
     const rows = within(figure(ranking.title)).getAllByRole("button", { name: /^Rank / });
     expect(rows).toHaveLength(20);
     expect(rows[0]).toHaveAccessibleName("Rank 1. swe-2-medium: 0.91 rung pairs in order, range 0.87 to 0.95, n 45, 3 wrong");
@@ -45,7 +45,7 @@ describe("ViewFigure", () => {
   });
 
   it("swaps the chart for its table and back", () => {
-    render(() => <ViewFigure view={intervals} />);
+    render(() => <ViewFigure mode="full" view={intervals} />);
     const box = figure(intervals.title);
     click(within(box).getByRole("button", { name: "Show as table" }));
     const tableForm = within(box).getByRole("table", { name: `${intervals.title}, as a table` });
@@ -57,7 +57,7 @@ describe("ViewFigure", () => {
   });
 
   it("shows a table's first rows, then all of them, never cutting silently", () => {
-    render(() => <ViewFigure view={table} rowLimit={5} />);
+    render(() => <ViewFigure mode="full" view={table} rowLimit={5} />);
     const box = figure(table.title);
     expect(within(box).getAllByRole("row")).toHaveLength(6);
     expect(within(box).getByText("The first 5 of 20 rows.")).toBeInTheDocument();
@@ -67,7 +67,7 @@ describe("ViewFigure", () => {
   });
 
   it("moves through the heatmap with the arrow keys from one Tab stop, and writes a cell's or a row's values", () => {
-    render(() => <ViewFigure view={heatmap} />);
+    render(() => <ViewFigure mode="full" view={heatmap} />);
     const box = figure(heatmap.title);
     expect(within(box).getByText("The first 12 of 20 rows.")).toBeInTheDocument();
     const stops = box.querySelectorAll(".dt-heat [tabindex='0']");
@@ -87,7 +87,7 @@ describe("ViewFigure", () => {
   });
 
   it("shows the ladder's known order, flags a member out of order, and opens a member's items", () => {
-    render(() => <ViewFigure view={ladder} />);
+    render(() => <ViewFigure mode="full" view={ladder} />);
     const box = figure(ladder.title);
     expect(within(box).getByText("Known order: 1 verbatim = 1 paraphrase · 3 partial · 4 plausible · 5 offtopic")).toBeInTheDocument();
     const qwen = within(box).getByRole("button", { name: /^17\. qwen-4-coder/ });
@@ -98,7 +98,7 @@ describe("ViewFigure", () => {
   });
 
   it("makes each series point a button with its values, and the legend picks a line", () => {
-    render(() => <ViewFigure view={series} />);
+    render(() => <ViewFigure mode="full" view={series} />);
     const box = figure(series.title);
     const point = within(box).getByRole("button", { name: "1. top judge, hill climb 3: 0.86, best so far 0.87" });
     fireEvent.keyDown(point, { key: "Enter" });
@@ -109,7 +109,7 @@ describe("ViewFigure", () => {
   });
 
   it("merges identical scatter points into one mark that says how many", () => {
-    render(() => <ViewFigure view={scatter} />);
+    render(() => <ViewFigure mode="full" view={scatter} />);
     const box = figure(scatter.title);
     expect(within(box).getByRole("button", { name: /^claude-opus-4-8-medium 5, swe-2-medium 5, verbatim or paraphrase: 10 points/ })).toBeInTheDocument();
   });
@@ -117,7 +117,7 @@ describe("ViewFigure", () => {
   it("calls onOpenLarger with the view instead of opening the dialog", () => {
     const onOpenLarger = vi.fn();
     render(() => <ViewFigure view={ranking} onOpenLarger={onOpenLarger} />);
-    click(within(figure(ranking.title)).getByRole("button", { name: "Open larger" }));
+    click(within(figure(ranking.title)).getByRole("button", { name: "Maximize" }));
     expect(onOpenLarger).toHaveBeenCalledWith(ranking);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -129,15 +129,15 @@ describe("ViewFigure", () => {
     expect(within(compact).getByRole("figure", { name: "Leaderboard" })).toBeInTheDocument();
     expect(within(compact).queryByRole("figure", { name: ladder.title })).toBeNull();
     expect(within(compact).getByText(ladder.title)).toBeInTheDocument();
-    expect(within(compact).getAllByRole("button", { name: "Open larger" })).toHaveLength(1);
+    expect(within(compact).getAllByRole("button", { name: "Maximize" })).toHaveLength(1);
   });
 
-  it("draws an experiment full with every view and no Open larger", async () => {
+  it("draws an experiment full with every view and no Maximize", async () => {
     render(() => <ViewFigure view={experiment} mode="full" />);
     const full = screen.getByRole("article", { name: experiment.title });
     expect(within(full).getByRole("figure", { name: ladder.title })).toBeInTheDocument();
     expect(within(full).getByRole("figure", { name: heatmap.title })).toBeInTheDocument();
-    expect(within(full).queryByRole("button", { name: "Open larger" })).toBeNull();
+    expect(within(full).queryByRole("button", { name: "Maximize" })).toBeNull();
     expect(await axeViolations()).toEqual([]);
   });
 });
@@ -152,7 +152,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   };
 
   it("re-ranks by the picked metric, with the app's rank ranges, the metric's own summary, and the table in step", () => {
-    render(() => <ViewFigure view={judges} />);
+    render(() => <ViewFigure mode="full" view={judges} />);
     const box = figure(judges.title);
     expect(rowNames(box)[0]).toMatch(/^Rank 1–\d+\. swe-2-medium$/);
     expect(within(box).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/0\.91 Rung pairs ordered right \(41\/45\), range 0\.89 to 0\.93, 3 wrong$/);
@@ -169,7 +169,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("turns the list worst first with the order button, keeping rank 1 the best", () => {
-    render(() => <ViewFigure view={judges} />);
+    render(() => <ViewFigure mode="full" view={judges} />);
     const box = figure(judges.title);
     const order = within(box).getByRole("button", { name: "Order Best first" });
     click(order);
@@ -181,7 +181,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   it("takes the metric, the order, and the highlight from the app, and reports the reader's changes", () => {
     const onMetricChange = vi.fn();
     const onHighlightChange = vi.fn();
-    render(() => <ViewFigure view={judges} metric="separation" order="worst_first" highlight={["j_swe2"]} onMetricChange={onMetricChange} onHighlightChange={onHighlightChange} />);
+    render(() => <ViewFigure mode="full" view={judges} metric="separation" order="worst_first" highlight={["j_swe2"]} onMetricChange={onMetricChange} onHighlightChange={onHighlightChange} />);
     const box = figure(judges.title);
     expect(rowNames(box)[0]).toMatch(/qwen-4-coder$/);
     expect(within(box).getByRole("button", { name: /^Rank .*swe-2-medium/ })).toHaveAttribute("aria-pressed", "true");
@@ -192,7 +192,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("highlights the same id in every facet", () => {
-    render(() => <ViewFigure view={strips} />);
+    render(() => <ViewFigure mode="full" view={strips} />);
     const box = figure(strips.title);
     expect(within(box).getByText("judge: swe-2-medium")).toBeInTheDocument();
     const partials = within(box).getAllByRole("button", { name: /^partial: / });
@@ -216,7 +216,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("draws an agreement matrix's lower triangle, moves within it, and writes a cell's extra values", () => {
-    render(() => <ViewFigure view={agreement} />);
+    render(() => <ViewFigure mode="full" view={agreement} />);
     const box = figure(agreement.title);
     expect(within(box).getAllByRole("button", { name: / × / })).toHaveLength(15);
     const stop = box.querySelector<HTMLElement>(".dt-heat [tabindex='0']")!;
@@ -231,7 +231,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("marks the frontier on a log axis and joins each group's points", () => {
-    render(() => <ViewFigure view={frontier} />);
+    render(() => <ViewFigure mode="full" view={frontier} />);
     const box = figure(frontier.title);
     const onFrontier = within(box).getAllByRole("button", { name: /on the frontier/ });
     expect(onFrontier.map((mark) => mark.getAttribute("aria-label")!.split(": ")[1])).toEqual(["swe-2 low", "swe-2 medium", "gpt-5.6-mini", "gemini-4-flash"]);
@@ -242,7 +242,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("colors a matrix around its median and writes numbers only for the picked member", async () => {
-    render(() => <ViewFigure view={{ ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, scale: "data", numbers: "select" } }} />);
+    render(() => <ViewFigure mode="full" view={{ ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, scale: "data", numbers: "select" } }} />);
     const box = figure(agreement.title);
     // The lower triangle holds 15 values; their median is 0.7 (0.69 and 0.71 in the middle).
     expect(box).toHaveTextContent("Orange: lower than the typical pair (the median, 0.7), down to 0.58.");
@@ -258,7 +258,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
 
   it("draws a scatter's ranges and group lines only for the picked point", () => {
     const quiet = { ...frontier, data: { ...frontier.data, intervals: "selected" as const, connect: "selected" as const } };
-    render(() => <ViewFigure view={quiet} />);
+    render(() => <ViewFigure mode="full" view={quiet} />);
     const box = figure(frontier.title);
     expect(box.querySelectorAll(".dt-range")).toHaveLength(0);
     expect(box.querySelectorAll(".dt-connect")).toHaveLength(0);
@@ -269,13 +269,13 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
 
   it("doesn't join points with no group", () => {
     const loose = { ...frontier, title: "Loose points", data: { ...frontier.data, connect: "group" as const, points: frontier.data.points.map(({ group: _, ...point }) => point) } };
-    render(() => <ViewFigure view={loose} />);
+    render(() => <ViewFigure mode="full" view={loose} />);
     expect(figure("Loose points").querySelectorAll(".dt-connect")).toHaveLength(0);
   });
 
   it("writes a ranking's extra values as columns with show_extra row", () => {
     const rows = ranking.data.rows.slice(0, 2).map((row, i) => ({ ...row, extra: { "seconds per item": [3.2, 6.7][i] } }));
-    render(() => <ViewFigure view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
+    render(() => <ViewFigure mode="full" view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
     const box = figure(ranking.title);
     expect(box.querySelector(".dt-extra-head")).toHaveTextContent("seconds per item");
     expect([...box.querySelectorAll(".dt-extra")].map((cell) => cell.textContent)).toEqual(["3.2", "6.7"]);
@@ -284,7 +284,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
 
   it("gives a column of extra words a header and the whole name", () => {
     const rows = ranking.data.rows.slice(0, 2).map((row, i) => ({ ...row, extra: { "Disagrees most with": ["gemini-4-flash", "claude-sonnet-5-5-medium"][i] } }));
-    render(() => <ViewFigure view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
+    render(() => <ViewFigure mode="full" view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
     const box = figure(ranking.title);
     expect(box.querySelector(".dt-extra-head.dt-extra-words")).toHaveTextContent("Disagrees most with");
     expect([...box.querySelectorAll(".dt-extra")].map((cell) => cell.textContent)).toEqual(["gemini-4-flash", "claude-sonnet-5-5-medium"]);
@@ -292,13 +292,13 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
 
   it("says when a ranking's axis doesn't start at 0", () => {
     const fitted = { ...ranking, metric: { ...ranking.metric!, min: undefined, max: undefined } };
-    render(() => <ViewFigure view={fitted} />);
+    render(() => <ViewFigure mode="full" view={fitted} />);
     expect(figure(ranking.title).querySelector(".dt-axis-start")).toHaveTextContent(/^Axis starts at 0\.\d+, not 0$/);
   });
 
   it("writes what a heatmap cell holds above the table and names compact columns", () => {
     const named = { ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, row_label: "judge", column_label: "judge", cell_label: "the weighted kappa of the row's and the column's judge", scale: "data" as const, numbers: "select" as const } };
-    render(() => <ViewFigure view={named} />);
+    render(() => <ViewFigure mode="full" view={named} />);
     const box = figure(agreement.title);
     expect(box.querySelector("caption")).toHaveTextContent(/^Each cell: the weighted kappa of the row's and the column's judge\. Orange/);
     expect(box.querySelector(".dt-heat-corner")).toHaveTextContent(/^Columns: judge ↗\s*Rows: judge ↓$/);
@@ -306,7 +306,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("grays the other ladder lines beside the highlighted member and names it at its line's end", () => {
-    render(() => <ViewFigure view={{ ...ladder, highlight: [ladder.data.members[0].id] }} />);
+    render(() => <ViewFigure mode="full" view={{ ...ladder, highlight: [ladder.data.members[0].id] }} />);
     const box = figure(ladder.title);
     expect(box.querySelectorAll(".dt-line-group.dt-grey")).toHaveLength(ladder.data.members.length - 1);
     expect(box.querySelector(".dt-picked .dt-end-label")).toHaveTextContent(`1 ${ladder.data.members[0].label}`);
@@ -317,7 +317,7 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
       ...strips,
       data: { mode: "points", stack: "across", group_label: "rung", rows: [{ id: "a", label: "A", values: [5, 5, 2, null], groups: ["top", "top", "low", "low"] }] },
     };
-    render(() => <ViewFigure view={grouped} />);
+    render(() => <ViewFigure mode="full" view={grouped} />);
     const box = figure(strips.title);
     expect(within(box).getByRole("list", { name: "rung" })).toHaveTextContent("rung:toplow");
     expect(within(box).getByRole("button", { name: /^A: 3 values \(1 not measured\); top 5, 5; low 2; median 5$/ })).toBeInTheDocument();
@@ -327,10 +327,19 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("ends a log axis at the 1, 2, or 5 just outside the values", () => {
-    expect(scaleAxis([1.5, 20.3], { scale: "log" })).toEqual({ min: 1, max: 50, ticks: [1, 2, 5, 10, 20, 50], log: true });
-    expect(scaleAxis([0.0012, 0.052], { scale: "log" })).toMatchObject({ min: 0.001, max: 0.1 });
-    expect(scaleAxis([3, 30], { scale: "log", min: 1 })).toMatchObject({ min: 1, max: 50 });
+  it("fits a log axis to the values, with ticks at 1, 2, and 5 times each power", () => {
+    const axis = scaleAxis([1.5, 20.3], { scale: "log" });
+    expect(axis.min).toBeCloseTo(1.5 / 10 ** 0.125);
+    expect(axis.max).toBeCloseTo(20.3 * 10 ** 0.125);
+    expect(axis.ticks).toEqual([2, 5, 10, 20]);
+    expect(scaleAxis([3, 30], { scale: "log", min: 1 })).toMatchObject({ min: 1, ticks: [1, 2, 5, 10, 20] });
+    // Over four powers, 1, 2, and 5 would be too many: each power only.
+    expect(scaleAxis([0.0012, 5.2], { scale: "log" }).ticks).toEqual([0.001, 0.01, 0.1, 1]);
+  });
+
+  it("keeps a linear axis's ends with fewer ticks", () => {
+    expect(scaleAxis([1, 5], {}, 3)).toEqual({ min: 1, max: 5, ticks: [2, 4], log: false });
+    expect(scaleAxis([0.77, 0.94], {}, 3)).toMatchObject({ min: 0.75, max: 0.95, ticks: [0.8, 0.9] });
   });
 
   it("chooses a dist mode by the data unless told", () => {
@@ -342,9 +351,92 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
   });
 
   it("ranks bump rows per column and says how many lines each crosses", () => {
-    render(() => <ViewFigure view={bump} />);
+    render(() => <ViewFigure mode="full" view={bump} />);
     const box = figure(bump.title);
     expect(within(box).getByRole("button", { name: /^1\. swe-2-medium/ })).toHaveAccessibleName(/^1\. swe-2-medium: Rung pairs ordered right rank 1 \(0\.91\), How clearly it separates rungs rank 16 \(0\.4\); crosses \d+ lines$/);
+  });
+});
+
+describe("ViewFigure compact", () => {
+  it("shows the first 5 rows, says how many more, and leaves the secondary captions to the larger view", async () => {
+    render(() => <ViewFigure view={ranking} />);
+    const box = figure(ranking.title);
+    expect(within(box).getAllByRole("button", { name: /^Rank / })).toHaveLength(5);
+    expect(box).toHaveTextContent("And 15 more; Maximize shows every one.");
+    expect(box.querySelector(".dt-metric")).toBeNull();
+    expect(box.querySelector(".dt-note")).toBeNull();
+    // Maximize opens the dialog, which draws every row and the note.
+    click(within(box).getByRole("button", { name: "Maximize" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByRole("button", { name: /^Rank / })).toHaveLength(20);
+    expect(dialog.querySelector(".dt-note")).toHaveTextContent(ranking.note!);
+  });
+
+  it("keeps a highlighted row past the first 5", () => {
+    const last = ranking.data.rows.find((row) => row.label === "claude-opus-4-8-medium")!;
+    render(() => <ViewFigure view={ranking} highlight={[last.id]} />);
+    const rows = within(figure(ranking.title)).getAllByRole("button", { name: /^Rank / });
+    expect(rows).toHaveLength(6);
+    expect(rows[5]).toHaveAttribute("aria-pressed", "true");
+    expect(figure(ranking.title)).toHaveTextContent("And 14 more");
+  });
+
+  it("leaves the range columns out of a compact table", () => {
+    render(() => <ViewFigure view={intervals} />);
+    const box = figure(intervals.title);
+    click(within(box).getByRole("button", { name: "Show as table" }));
+    expect(within(box).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Name", "closeness difference (points)"]);
+  });
+
+  it("lists a ladder's first 5 members and draws every line", () => {
+    render(() => <ViewFigure view={ladder} />);
+    const box = figure(ladder.title);
+    expect(within(within(box).getByRole("list", { name: "Members" })).getAllByRole("button")).toHaveLength(5);
+    expect(box.querySelectorAll(".dt-line-group")).toHaveLength(ladder.data.members.length);
+  });
+
+  it("draws a scatter's ranges and group lines only for the picked point, and ranks its table by y", () => {
+    render(() => <ViewFigure view={frontier} />);
+    const box = figure(frontier.title);
+    expect(box.querySelectorAll(".dt-connect")).toHaveLength(0);
+    click(within(box).getByRole("button", { name: "Show as table" }));
+    const heads = within(box).getAllByRole("columnheader").map((th) => th.textContent);
+    expect(heads.slice(0, 4)).toEqual(["Rank", "Point", "rung pairs ordered right", "cost per item (USD), log scale"]);
+    expect(within(box).getAllByRole("row")[1]).toHaveTextContent(/^1swe-2 medium0\.91/);
+  });
+
+  it("shows an experiment's verdict alone, without the question", () => {
+    render(() => <ViewFigure view={experiment} />);
+    const article = screen.getByRole("article", { name: experiment.title });
+    expect(article).toHaveTextContent(experiment.data.verdict);
+    expect(article).not.toHaveTextContent(experiment.data.question);
+  });
+
+  it("draws a full figure compact while it is narrower than 560 pixels", async () => {
+    const original = globalThis.ResizeObserver;
+    const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
+    globalThis.ResizeObserver = class {
+      constructor(private callback: () => void) {}
+      observe() {
+        this.callback();
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 420 });
+    try {
+      render(() => <ViewFigure view={ranking} mode="full" />);
+      flush();
+      const box = figure(ranking.title);
+      expect(box).toHaveAttribute("data-mode", "compact");
+      expect(within(box).getAllByRole("button", { name: /^Rank / })).toHaveLength(5);
+      // The dialog Maximize opens draws full however narrow it is.
+      click(within(box).getByRole("button", { name: "Maximize" }));
+      expect(within(await screen.findByRole("dialog")).getAllByRole("button", { name: /^Rank / })).toHaveLength(20);
+    } finally {
+      globalThis.ResizeObserver = original;
+      Object.defineProperty(Element.prototype, "clientWidth", width);
+    }
   });
 });
 

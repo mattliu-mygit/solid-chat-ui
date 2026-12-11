@@ -60,6 +60,25 @@ panel (`page/src/review/Ask.tsx` at `0eb1fbd`) and Prompting Time's conversation
   2. The library stays free of statistics: the app passes each value's range, count, rank range, and
   tone per metric, and the library only sorts, ranks, finds the frontier among the points it is
   given, and works out the quartiles and densities a box or raincloud draws.
+- 2026-12-10: charts must read well in a side panel 360 to 520 pixels wide, as `solid-ditto` 0.4.0.
+  Drawn small they compress their details; "Maximize" (formerly "Open larger") shows everything.
+  `ViewFigure` draws compact with `mode="compact"`, and a `full` figure draws compact while it is
+  narrower than 560 pixels (a ResizeObserver on the figure; the dialog "Maximize" opens always
+  draws full). Compact: the first 5 rows and "and N more", shortened labels, no range columns,
+  fewer ticks, no secondary captions, controls on one row. From the viz-variants study of Golem's
+  judge study, the user picked, and the gallery's study now draws only these:
+  - agreement: compact, each judge against the rest with a "Disagrees most with" column; full,
+    that list above the matrix colored around its median with turned column names, a caption
+    line, and a key in words (an experiment: the list is its leaderboard, the matrix its view);
+  - time against quality: ranges and group lines only for the picked point, names on frontier and
+    highlighted points, the log axis fitted to the data; "Show as table" ranks by quality with the
+    time beside;
+  - leaderboard: the axis fitted to the data, with "Axis starts at 0.75, not 0";
+  - ladder: the leader (or the picked judge) in color with its name at its line's end, the others
+    gray;
+  - distributions: one row per judge, its scores side by side, colored by rung.
+  The losing variants left the gallery, and the format options only they used, heatmap
+  `numbers: "none"` and scatter `intervals: "none"`, left the library before release.
 
 ## Follow the frontier agents
 

@@ -1,9 +1,8 @@
-// The judge study as Golem 0.x draws it (crates/golem/src/experiments/views.rs), built from the
-// gallery's judge-ladder data, and the variants the viz-variants prototype compares. Golem's views
-// are "now"; each variant is the same numbers in another view or with other options.
-import type { DistView, HeatmapView, LadderView, RankingView, ScatterView, View } from "../src/viz";
+// Golem's judge study drawn as the viz-variants study settled it (decided 2026-12-10), built from
+// the gallery's judge-ladder data. Each view is what Golem's crates/golem/src/experiments/views.rs
+// should emit; ViewFigure draws each compact in a side panel and full when maximized.
+import type { DistView, ExperimentView, HeatmapView, LadderView, RankingView, ScatterView, View } from "../src/viz";
 import { BY_METRIC, ITEMS, JUDGES, METRICS, PAIR_RANGES, RUNGS } from "./viz-fixtures";
-
 /** A fixed pseudo-random sequence in [-1, 1), so the gallery draws the same every time. */
 const noise = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
 
@@ -85,41 +84,25 @@ const lowest = PAIRS[0];
 const highest = PAIRS[PAIRS.length - 1];
 const pct = (share: number) => `${Math.round(share * 100)}%`;
 
-/** Golem's agreement view, as it builds it today. */
-export const agreementNow: HeatmapView = {
-  ditto_view: 2,
+
+/** The matrix, colored around its median, numbers only for the picked judge, its columns named. */
+const agreementMatrix: HeatmapView = {
   kind: "heatmap",
-  title: "How often each pair of steps agree on closeness",
-  summary: `Most alike: ${label(highest.i)} and ${label(highest.j)} (${pct(highest.within)}); least alike: ${label(lowest.i)} and ${label(lowest.j)} (${pct(lowest.within)}), as the share of closeness scores within 0.5 of each other.`,
-  metric: { label: "scores within 0.5", unit: "share", better: "higher", min: 0, max: 1 },
-  note: "Each cell also gives the quadratic weighted kappa. Raw agreement and kappa differ when most scores are the same value; read both.",
-  data: { mode: "matrix", symmetric: true, rows: ordered, columns: ordered, row_label: "step", column_label: "step", cells: matrixCells },
-};
-
-/** A: the pairs that disagree most, as a ranking of disagreement. */
-export const agreementPairs: RankingView = {
-  ditto_view: 2,
-  kind: "ranking",
-  title: "Pairs of judges that disagree most on closeness",
-  summary: `${label(lowest.i)} and ${label(lowest.j)} disagree most: ${pct(1 - lowest.within)} of their scores are more than 0.5 apart. ${PAIRS.filter((p) => p.within === 1).length} of ${PAIRS.length} pairs never disagree.`,
-  metric: { label: "scores more than 0.5 apart", unit: "share", decimals: 2 },
-  note: "Each pair scored the same 25 drafts. Each row's details give the quadratic weighted kappa.",
-  data: {
-    rows: PAIRS.map((p) => ({ id: `${JUDGES[p.i][0]}~${JUDGES[p.j][0]}`, label: `${label(p.i)} × ${label(p.j)}`, value: Math.round((1 - p.within) * 100) / 100, n: p.n, extra: { "weighted kappa": p.kappa } })),
-  },
-};
-
-/** B: the matrix, colored around its median, numbers only for the picked judge, its columns named. */
-export const agreementMatrix: HeatmapView = {
-  ...agreementNow,
   title: "How often each pair of judges agree on closeness",
+  summary: `Most alike: ${label(highest.i)} and ${label(highest.j)} (${pct(highest.within)}); least alike: ${label(lowest.i)} and ${label(lowest.j)} (${pct(lowest.within)}), as the share of closeness scores within 0.5 of each other.`,
+  metric: { label: "scores within 0.5", unit: "share", better: "higher" },
+  note: "Each cell also gives the quadratic weighted kappa. Raw agreement and kappa differ when most scores are the same value; read both.",
   data: {
-    ...agreementNow.data,
+    mode: "matrix",
+    symmetric: true,
+    rows: ordered,
+    columns: ordered,
     row_label: "judge",
     column_label: "judge",
     cell_label: "the share of items where the row's judge and the column's judge gave closeness scores within 0.5 of each other",
     scale: "data",
     numbers: "select",
+    cells: matrixCells,
   },
 };
 
@@ -131,9 +114,8 @@ const PER_JUDGE = JUDGES.map((_, i) => {
   return { i, value: Math.round((apart.reduce((s, v) => s + v, 0) / apart.length) * 1000) / 1000, worst, lo: Math.min(...apart), hi: Math.max(...apart) };
 }).sort((a, b) => b.value - a.value);
 
-/** C: each judge against the rest of the panel. */
-export const agreementPanel: RankingView = {
-  ditto_view: 2,
+/** Each judge against the rest of the panel, with the judge it disagrees with most. */
+const agreementPanel: RankingView = {
   kind: "ranking",
   title: "How often each judge disagrees with the other judges",
   summary: `${label(PER_JUDGE[0].i)} disagrees with the others most (${pct(PER_JUDGE[0].value)} of scores more than 0.5 apart, on average); ${label(PER_JUDGE[N - 1].i)} least (${pct(PER_JUDGE[N - 1].value)}).`,
@@ -145,6 +127,22 @@ export const agreementPanel: RankingView = {
   },
 };
 
+/** Agreement: compact, each judge against the rest; full, that list and the matrix under it. */
+export const agreement: ExperimentView = {
+  ditto_view: 2,
+  kind: "experiment",
+  title: "How well the judges agree on closeness",
+  summary: `The judges mostly agree: half the pairs agree on ${pct(PAIRS[Math.floor(PAIRS.length / 2)].within)} of scores or more.`,
+  data: {
+    question: "Do the judges give the same closeness scores to the same drafts?",
+    compared: `${N} judges, each pair over the same 25 drafts, by the share of scores within 0.5`,
+    verdict: `${label(PER_JUDGE[0].i)} is the judge to check: it disagrees with the others most, and with ${label(PER_JUDGE[0].worst)} most of all (${pct(1 - FULL[PER_JUDGE[0].i][PER_JUDGE[0].worst]!.within)} of scores more than 0.5 apart).`,
+    leaderboard: agreementPanel,
+    views: [agreementMatrix],
+  },
+};
+
+// ---- time against quality ----
 // ---- time against quality ----
 
 /** Seconds per item at medium thinking, per model family, and each level's multiple of it. */
@@ -171,7 +169,6 @@ function family(model: string): { family: string; level: number } | null {
   return at < 0 || level < 0 ? null : { family: model.slice(0, at), level };
 }
 
-const provider = (model: string) => (model.startsWith("claude") ? "Anthropic" : model.startsWith("gpt") ? "OpenAI" : model.startsWith("gemini") ? "Google" : model.startsWith("swe") ? "Cognition" : "Open weights");
 
 const STEPS = JUDGES.map(([id, model, pairs], index) => {
   const fam = family(model);
@@ -188,8 +185,8 @@ const round2 = (v: number) => Math.round(v * 1000) / 1000;
 
 const points = STEPS.map((s) => ({ id: s.id, x: s.seconds, y: s.pairs, label: s.model, y_lo: round2(s.lo), y_hi: round2(s.hi), ...(s.fam && familySize(s.fam.family) > 1 ? { group: s.fam.family } : {}) }));
 
-/** Golem's time-against-quality scatter, as it builds it today. */
-export const scatterNow: ScatterView = {
+/** Time against quality: ranges and a model's levels only for the picked point, names on the frontier; its table ranks by quality. */
+export const scatter: ScatterView = {
   ditto_view: 2,
   kind: "scatter",
   title: "Rung pairs ordered right against time per item",
@@ -201,61 +198,20 @@ export const scatterNow: ScatterView = {
     frontier: true,
     labels: "frontier",
     points,
-    connect: "group",
+    connect: "selected",
+    intervals: "selected",
   },
 };
 
-/** A: the same scatter, quiet: ranges and a model's levels only for the picked point. */
-export const scatterQuiet: ScatterView = {
-  ...scatterNow,
-  data: { ...scatterNow.data, intervals: "selected", connect: "selected" },
-};
+// ---- the rest of the study ----
 
-/** B: small multiples, one panel per provider, each model's levels joined. */
-export const scatterFacets: ScatterView = {
-  ...scatterNow,
-  data: {
-    ...scatterNow.data,
-    facet_label: "provider",
-    intervals: "none",
-    labels: "all",
-    // One frontier per panel would name a provider's best as if it were the study's.
-    frontier: false,
-    points: points.map((p) => ({ ...p, facet: provider(p.label), label: p.label.replace(/^claude-|^gemini-4-|^gpt-5\.6-?/, "") || p.label })),
-  },
-};
-
-/** C: a ranking by quality with the time per item beside each row, the frontier in words. */
-export const scatterTable: RankingView = {
-  ditto_view: 2,
-  kind: "ranking",
-  title: "Rung pairs ordered right, with time per item",
-  summary: scatterNow.summary,
-  metric: { label: "rung pairs ordered right", unit: "share", better: "higher", decimals: 2, interval: { level: 0.95, method: "resampling the 5 items" } },
-  note: "On the frontier: no other judge is both faster and better.",
-  data: {
-    show_extra: "row",
-    rows: STEPS.map((s) => ({
-      id: s.id,
-      label: s.model,
-      value: s.pairs,
-      lo: round2(s.lo),
-      hi: round2(s.hi),
-      extra: { "seconds per item": s.seconds },
-      ...(ON.includes(s) ? { tone: "good" as const, words: "on the frontier" } : {}),
-    })),
-  },
-};
-
-// ---- the rest of the study, as Golem builds it ----
-
-/** Golem's leaderboard: every step, by the metric the reader picks. */
-export const rankingNow: RankingView = {
+/** The leaderboard: every step by the metric the reader picks, its axis fitted to the values ("Axis starts at 0.75, not 0"). */
+export const ranking: RankingView = {
   ditto_view: 2,
   kind: "ranking",
   title: "Steps ranked by the metric you pick",
   summary: "By rung pairs ordered right, swe-2-medium ranks first at 0.91 and claude-opus-4-8-medium last at 0.80. 5 of 20 steps are within noise of the best, over 5 items.",
-  metrics: METRICS.map(({ summary: _, ...m }) => (m.id === "pairs" ? { ...m, unit: "share", min: 0, max: 1 } : m)),
+  metrics: METRICS.map(({ summary: _, min: _min, max: _max, ...m }) => (m.id === "pairs" ? { ...m, unit: "share" } : m)),
   metric_default: "pairs",
   note: "95% ranges come from resampling items (4,000 resamples); a rank range spans the ranks a row could hold among rows whose ranges overlap its own.",
   data: { rows: JUDGES.map(([id, model]) => ({ id, label: model, by_metric: BY_METRIC[id] })) },
@@ -263,46 +219,27 @@ export const rankingNow: RankingView = {
 
 const perRung = (values: number[]) => Object.fromEntries(RUNGS.map((rung, i) => [rung, Math.round(values[i] * 10) / 10]));
 
-/** Golem's ladder: every step's mean per rung. */
-export const ladderNow: LadderView = {
+/** The ladder: the leader in color with its name at its line's end, the others gray; picking a step puts it in color. */
+export const ladder: LadderView = {
   ditto_view: 2,
   kind: "ladder",
   title: "Each step's mean closeness per rung of the known order",
-  summary: "Mean closeness per arm, best rung first; a lower rung scored above a higher one is out of order. swe-2-medium leads by rung pairs ordered right.",
-  metric: { label: "closeness", better: "higher" },
-  data: { order: [["verbatim", "paraphrase"], "partial", "plausible", "offtopic"], members: JUDGES.map(([id, model], j) => ({ id, label: model, values: perRung(RUNGS.map((_, r) => RAW[j].reduce((s, item) => s + item[r], 0) / ITEMS.length)) })) },
-};
-
-/** Golem's dist: every item's score from each step, one panel per step. */
-export const distNow: DistView = {
-  ditto_view: 2,
-  kind: "dist",
-  title: "Every item's closeness from each step, by rung",
-  summary: "Each dot is one item's closeness for one rung, best rung first, so a step that separates rungs shows apart clusters; swe-2-medium first, the leader by the default metric.",
-  metric: { label: "closeness", better: "higher" },
-  data: { mode: "points", facet_label: "step", rows: JUDGES.flatMap(([id, model], j) => RUNGS.map((rung, r) => ({ id: `${id}/${rung}`, label: rung, facet: model, values: RAW[j].map((item) => item[r]) }))) },
-};
-
-/** The leaderboard with its axis fitted to the values: 0.8 to 0.91 no longer sit in the last fifth of a 0–1 axis. */
-export const rankingFitted: RankingView = {
-  ...rankingNow,
-  metrics: METRICS.map(({ summary: _, min: _min, max: _max, ...m }) => (m.id === "pairs" ? { ...m, unit: "share" } : m)),
-};
-
-/** The ladder with one judge in color, the leader, and the others gray; its name ends its line. */
-export const ladderOne: LadderView = {
-  ...ladderNow,
   summary: "swe-2-medium, first by rung pairs ordered right, in color; the other 19 steps in gray. Pick another step in the list to put it in color.",
+  metric: { label: "closeness", better: "higher" },
   highlight: [JUDGES[0][0]],
+  data: { order: [["verbatim", "paraphrase"], "partial", "plausible", "offtopic"], members: JUDGES.map(([id, model], j) => ({ id, label: model, values: perRung(RUNGS.map((_, r) => RAW[j].reduce((s, item) => s + item[r], 0) / ITEMS.length)) })) },
 };
 
 /** The tied top rungs share a name and a color, as the known order ties them. */
 const rungGroup = (rung: string) => (rung === "verbatim" || rung === "paraphrase" ? "verbatim or paraphrase" : rung);
 
-/** The dist with one row per judge: every item's score on every rung, side by side, colored by rung. */
-export const distJudges: DistView = {
-  ...distNow,
+/** Distributions: one compact row per step, every item's score on every rung side by side, colored by rung. */
+export const dist: DistView = {
+  ditto_view: 2,
+  kind: "dist",
+  title: "Every item's closeness from each step, by rung",
   summary: "One row per step; each dot is one item's closeness on one rung, colored by rung. A step that separates rungs shows its colors apart; swe-2-medium first, the leader by the default metric.",
+  metric: { label: "closeness", better: "higher" },
   data: {
     mode: "points",
     stack: "across",
@@ -311,35 +248,11 @@ export const distJudges: DistView = {
   },
 };
 
-/** Each chart's variants, "now" first; the switcher's letters. */
-export const VARIANTS: Record<string, { name: string; variants: [letter: string, words: string, view: View][] }> = {
-  agreement: {
-    name: "Agreement",
-    variants: [
-      ["now", "Golem today: the matrix, fixed 0–1 colors, every number", agreementNow],
-      ["A", "Pairs that disagree most, as a list", agreementPairs],
-      ["B", "Matrix: colors around the median, numbers on click", agreementMatrix],
-      ["C", "Each judge against the rest of the panel", agreementPanel],
-    ],
-  },
-  scatter: {
-    name: "Time against quality",
-    variants: [
-      ["now", "Golem today: every range, every family's line", scatterNow],
-      ["A", "Quiet: ranges and lines for the picked point", scatterQuiet],
-      ["B", "One panel per provider", scatterFacets],
-      ["C", "Ranked by quality, time beside each row", scatterTable],
-    ],
-  },
-  rest: {
-    name: "Rest of the study",
-    variants: [
-      ["ranking", "Golem's leaderboard: axis fixed at 0–1", rankingNow],
-      ["ranking-fit", "Leaderboard: axis fitted to the values", rankingFitted],
-      ["ladder", "Golem's ladder: every step in color", ladderNow],
-      ["ladder-one", "Ladder: one step in color, the rest gray", ladderOne],
-      ["dist", "Golem's dist: a panel of 5 rungs per step", distNow],
-      ["dist-steps", "Dist: one row per step, rungs as colors", distJudges],
-    ],
-  },
-};
+/** The study's charts in the order the gallery draws them, each with the name the gallery heads it with. */
+export const STUDY: [name: string, view: View][] = [
+  ["Agreement", agreement],
+  ["Time against quality", scatter],
+  ["Leaderboard", ranking],
+  ["Ladder", ladder],
+  ["Distributions", dist],
+];

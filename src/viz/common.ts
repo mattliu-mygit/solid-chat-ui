@@ -13,16 +13,21 @@ export function niceStep(span: number, count: number): number {
   return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * power;
 }
 
-/** An axis for these values: the metric's min and max when set, else the values' extent widened to nice steps; and its ticks. */
+/**
+ * An axis for these values: the metric's min and max when set, else the values' extent widened to
+ * nice steps of about a fifth of it; and about `count` ticks. Fewer ticks (a compact chart) keep the
+ * same ends, so scores from 1 to 5 still run from 1 to 5 with ticks at 2 and 4.
+ */
 export function axisFor(values: readonly number[], fixed: { min?: number; max?: number } = {}, count = 5): { min: number; max: number; ticks: number[] } {
   const finite = values.filter(Number.isFinite);
   let min = fixed.min ?? Math.min(...finite);
   let max = fixed.max ?? Math.max(...finite);
   if (!Number.isFinite(min) || !Number.isFinite(max)) [min, max] = [0, 1];
   if (min === max) [min, max] = [min - 1, max + 1];
+  const ends = niceStep(max - min, Math.max(count, 5));
+  if (fixed.min === undefined) min = Number((Math.floor(min / ends) * ends).toFixed(10));
+  if (fixed.max === undefined) max = Number((Math.ceil(max / ends) * ends).toFixed(10));
   const step = niceStep(max - min, count);
-  if (fixed.min === undefined) min = Math.floor(min / step) * step;
-  if (fixed.max === undefined) max = Math.ceil(max / step) * step;
   const ticks: number[] = [];
   for (let tick = Math.ceil(min / step) * step; tick <= max + step / 1e6; tick += step) ticks.push(Number(tick.toFixed(10)));
   return { min, max, ticks };
@@ -36,35 +41,34 @@ export interface ScaleAxis {
   log: boolean;
 }
 
-/** The 1, 2, or 5 × 10ⁿ at or below value (down), or at or above it (up). */
-function niceLog(value: number, up: boolean): number {
-  const power = 10 ** Math.floor(Math.log10(value));
-  const steps = up ? [1, 2, 5, 10] : [10, 5, 2, 1];
-  const unit = value / power;
-  const found = steps.find((step) => (up ? step >= unit * (1 - 1e-9) : step <= unit * (1 + 1e-9))) ?? 1;
-  return Number((found * power).toPrecision(6));
-}
+/** How far a fitted log axis reaches past the values, as a factor: an eighth of a power of ten. */
+const LOG_PAD = 10 ** 0.125;
 
 /**
- * A linear axis as axisFor, or a log axis for `scale: "log"`: ends at the 1, 2, or 5 × 10ⁿ just
- * outside the values (or the fixed min and max), so times from 1.5 to 20 s run from 1 to 50, not
- * 1 to 100; ticks at each power and, over fewer than three powers, at 2 and 5 times each.
+ * A linear axis as axisFor, or a log axis for `scale: "log"`: fitted to the values, an eighth of a
+ * power of ten past each end (or the fixed min and max), so times from 1.5 to 20 s run from about
+ * 1.1 to 27, not 1 to 50. Ticks at 1, 2, and 5 times each power, or at 1 and 3, or at each power
+ * only: the densest that keeps them to `count` + 1.
  */
 export function scaleAxis(values: readonly number[], fixed: { min?: number; max?: number; scale?: "linear" | "log" } = {}, count = 5): ScaleAxis {
   if (fixed.scale !== "log") return { ...axisFor(values, fixed, count), log: false };
   const positive = values.filter((v) => Number.isFinite(v) && v > 0);
-  let min = fixed.min ?? niceLog(Math.min(...positive), false);
-  let max = fixed.max ?? niceLog(Math.max(...positive), true);
+  let min = fixed.min ?? Math.min(...positive) / LOG_PAD;
+  let max = fixed.max ?? Math.max(...positive) * LOG_PAD;
   if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0) [min, max] = [1, 10];
   if (min >= max) max = min * 10;
-  const decades = Math.log10(max / min);
-  const steps = decades < 3 ? [1, 2, 5] : [1];
-  const ticks: number[] = [];
-  for (let power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power++)
-    for (const step of steps) {
-      const tick = Number((step * 10 ** power).toPrecision(6));
-      if (tick >= min * (1 - 1e-9) && tick <= max * (1 + 1e-9)) ticks.push(tick);
-    }
+  const ticksWith = (steps: number[]) => {
+    const ticks: number[] = [];
+    for (let power = Math.floor(Math.log10(min)); power <= Math.ceil(Math.log10(max)); power++)
+      for (const step of steps) {
+        const tick = Number((step * 10 ** power).toPrecision(6));
+        if (tick >= min * (1 - 1e-9) && tick <= max * (1 + 1e-9)) ticks.push(tick);
+      }
+    return ticks;
+  };
+  const choices = [[1, 2, 5], [1, 3], [1]];
+  // The densest choice with at most count + 1 ticks and at least two; a very narrow axis keeps the densest.
+  const ticks = choices.map(ticksWith).find((t) => t.length <= count + 1 && t.length >= 2) ?? ticksWith(choices[0]);
   return { min, max, ticks, log: true };
 }
 

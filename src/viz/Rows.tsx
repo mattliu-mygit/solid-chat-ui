@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { cellParts, formatNumber, place, rankText, scaleAxis, seriesColor, shapeOf, shapePath, sortByMetric, toneWord, withUnit } from "./common";
-import { Frame, Pickers, PickButton, ToneWord, useMetric, type CellModel, type TableModel, type ViewContext } from "./Frame";
+import { firstRows, Frame, MoreInLarger, Pickers, PickButton, tickCount, ToneWord, useMetric, type CellModel, type TableModel, type ViewContext } from "./Frame";
 import type { IntervalsView, Metric, MetricValue, RankingView, ValueRow } from "./spec";
 
 const percent = (value: number) => `${Math.min(100, Math.max(0, value)).toFixed(2)}%`;
@@ -28,7 +28,9 @@ interface Entry {
  * reference as a dashed line. With `metrics`, the reader picks the metric, and the axis, the ranks,
  * the words, and the table follow it. Rows with a facet draw in one panel per facet on the same
  * axis. A click or Enter highlights a row, writes its values under the chart, and highlights the
- * same id in every other view the figure draws.
+ * same id in every other view the figure draws. Compact, the first 5 rows show (and the highlighted
+ * one), labels and word columns end in "…" with the whole text in the row's name and details, and
+ * counts beside the values are left out.
  */
 export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContext }) {
   const m = useMetric(
@@ -51,9 +53,13 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
     const ranked = !multi() || metric()?.better !== undefined;
     return sortByMetric(rows, (row) => cell(row).value, metric(), props.ctx.choice.order()).map(({ item, rank }) => ({ row: item, rank: ranked ? rank : null }));
   });
+  const compact = () => props.ctx.mode === "compact";
+  const on = (row: ValueRow) => props.ctx.choice.highlight().includes(row.id);
+  /** The rows drawn: every one, or compact the first ones and the highlighted one. */
+  const drawn = createMemo(() => firstRows(entries(), props.ctx, (entry) => on(entry.row)));
   const facets = createMemo(() => {
-    const names = [...new Set(entries().map((entry) => entry.row.facet))];
-    return names.length === 1 && names[0] === undefined ? [{ name: undefined, entries: entries() }] : names.map((name) => ({ name: name ?? "Other", entries: entries().filter((entry) => entry.row.facet === name) }));
+    const names = [...new Set(drawn().map((entry) => entry.row.facet))];
+    return names.length === 1 && names[0] === undefined ? [{ name: undefined, entries: drawn() }] : names.map((name) => ({ name: name ?? "Other", entries: drawn().filter((entry) => entry.row.facet === name) }));
   });
   const groups = createMemo(() => [...new Set(props.view.data.rows.flatMap((row) => (row.group ? [row.group] : [])))]);
   const groupIndex = (row: ValueRow) => (row.group ? groups().indexOf(row.group) : 0);
@@ -62,7 +68,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
       const c = cell(row);
       return c.value === null ? [] : [c.value, c.lo ?? c.value, c.hi ?? c.value];
     });
-    return scaleAxis([...values, ...(reference() ? [reference()!.value] : [])], metric() ?? {});
+    return scaleAxis([...values, ...(reference() ? [reference()!.value] : [])], metric() ?? {}, tickCount(props.ctx));
   });
   const x = (value: number) => percent(place(axis(), 0, 100)(value));
   const decimals = () => metric()?.decimals;
@@ -88,8 +94,13 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
   };
   /** Extra values in words, such as a name, get a 12rem column aligned to the start; the value column and the track give up the room. */
   const wordy = createMemo(() => rowExtras().some((key) => props.view.data.rows.some((row) => typeof row.extra?.[key] === "string")));
-  const gridStyle = () => (rowExtras().length ? { "--dt-extras": String(rowExtras().length), ...(wordy() ? { "--dt-extra-min": "12rem", "--dt-extra-max": "12rem", "--dt-value-max": "4.5rem", "--dt-track-min": "7rem" } : {}) } : undefined);
-  const on = (row: ValueRow) => props.ctx.choice.highlight().includes(row.id);
+  /** Compact, the rank column is wide enough for "1–14" and the value column for a tone word only when a row has one. */
+  const rankRanges = createMemo(() => props.view.data.rows.some((row) => cell(row).rank_range));
+  const toneWords = createMemo(() => props.view.data.rows.some((row) => toneWord(toned(cell(row)).tone, toned(cell(row)).words)));
+  const gridStyle = () => ({
+    ...(compact() && { "--dt-value-compact": toneWords() ? "6.5rem" : "2.75rem", "--dt-rank-compact": rankRanges() ? "2.25rem" : "1.5rem" }),
+    ...(rowExtras().length && { "--dt-extras": String(rowExtras().length), ...(wordy() ? { "--dt-extra-min": "12rem", "--dt-extra-max": "12rem", "--dt-value-max": "4.5rem", "--dt-track-min": "7rem" } : {}) }),
+  });
   const anyOn = () => props.view.data.rows.some(on);
   const toggle = (row: ValueRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
   const picked = () => entries().find((entry) => on(entry.row)) ?? null;
@@ -107,7 +118,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
         ...(ranking() ? [{ label: "Rank", numeric: true }] : []),
         { label: metric() ? metric()!.label + (metric()!.unit ? ` (${metric()!.unit})` : "") : "Value", numeric: true },
         ...(has("count") ? [{ label: "Count", numeric: true }] : []),
-        ...(has("lo") ? [{ label: "Low", numeric: true }, { label: "High", numeric: true }] : []),
+        ...(has("lo") ? [{ label: "Low", numeric: true, range: true }, { label: "High", numeric: true, range: true }] : []),
         ...(has("n") ? [{ label: "n", numeric: true }] : []),
         ...others.map((def) => ({ label: def.label + (def.unit ? ` (${def.unit})` : ""), numeric: true })),
         ...(faceted ? [{ label: props.view.data.facet_label ?? "Facet" }] : []),
@@ -187,8 +198,8 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
           <svg class="dt-track" overflow="visible">
             <For each={axis().ticks}>
               {(tick, index) => (
-                // Past 5 ticks, every other one is labeled, so labels don't run together on a narrow track.
-                <Show when={axis().ticks.length <= 5 || index() % 2 === 0}>
+                // Past 5 ticks, every other one is labeled, so labels don't run together on a narrow track; compact, only the ends.
+                <Show when={compact() ? index() === 0 || index() === axis().ticks.length - 1 : axis().ticks.length <= 5 || index() % 2 === 0}>
                   <text x={x(tick)} y="70%" text-anchor={index() === 0 ? "start" : index() === axis().ticks.length - 1 ? "end" : "middle"}>
                     {formatNumber(tick)}
                   </text>
@@ -231,7 +242,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                           </svg>
                           <span class="dt-value">
                             {formatNumber(c().value, decimals())}
-                            <Show when={c().count}>
+                            <Show when={!compact() && c().count}>
                               {(count) => <span class="dt-count"> ({count()})</span>}
                             </Show>{" "}
                             <ToneWord tone={toned(c()).tone} words={toned(c()).words} />
@@ -246,6 +257,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
             </>
           )}
         </For>
+        <MoreInLarger total={entries().length} shown={drawn().length} />
         <Show when={reference()}>
           {(ref) => (
             <p class="dt-axis-note">

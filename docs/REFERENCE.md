@@ -407,8 +407,7 @@ is one list for the whole figure, so it shows in every facet and in every view o
   the fixed scale draws every cell the same; a matrix with it needs no `min` and `max`.
   **`numbers: "select"`** writes numbers only in the picked row (in a matrix, the picked member's
   row and column) and draws small square cells under column names turned 60 degrees, every row
-  shown, so 20 columns fit a panel; **`"none"`** writes none. Either way the details and the table
-  give every value. **`cell_label`** writes what one cell holds above the table ("Each cell: the
+  shown, so 20 columns fit a panel; the details and the table give every value. **`cell_label`** writes what one cell holds above the table ("Each cell: the
   share of items where the row's judge and the column's judge scored within 0.5 of each other");
   with `column_label`, the corner cell names both axes ("Columns: judge", "Rows: judge").
 - **`scatter`** `frontier: true` needs `x.better` and `y.better`: a step line joins the points no
@@ -417,10 +416,12 @@ is one list for the whole figure, so it shows in every facet and in every view o
   every point up to 12), `all`, `frontier`, `none`; highlighted points are always named.
   `connect: "group"` joins each named group's points in the order given (points with no group are
   never joined); `"selected"` joins only the picked point's group. `intervals`: `all` (default)
-  draws every point's ranges, `selected` only the picked point's, `none` none; the details and the
-  table always give them. `scale: "log"` axes need values above 0, say "log scale", and end at the
-  1, 2, or 5 × 10ⁿ just outside the values (1.5 to 20 s runs from 1 to 50). A corner note says
-  which way is better.
+  draws every point's ranges, `selected` only the picked point's; the details and the table always
+  give them. `scale: "log"` axes need values above 0, say "log scale", and are fitted to the
+  values, an eighth of a power of ten past each end (1.5 to 20 s runs from about 1.1 to 27, ticks at
+  2, 5, 10, and 20). A corner note says which way is better. "Show as table" ranks the points by
+  `y`, best first when `y.better` is set, with `x` beside each, so a cost-against-quality chart
+  reads as a leaderboard with the cost in a column.
 - **`ranking`** and **`intervals`** `show_extra: "row"` draw each row's `extra` values as columns
   after the value, such as the time per item beside quality; by default they show only in the
   details and the table. A column of words, such as a name, is wider and aligned to the start.
@@ -458,10 +459,10 @@ offsets, `closed`, and its `result` once closed.
 | `ViewFigure` prop | Default | |
 | --- | --- | --- |
 | `view` | required | a view `validateView` accepted |
-| `mode` | `"compact"` | `compact` for chat: "Open larger" on every view, an experiment lists its views; `full` for a panel or the dialog |
-| `onOpenLarger(view)` | | your larger place; without it, "Open larger" opens a dialog, which Esc closes, giving the focus back |
+| `mode` | `"compact"` | `compact` for chat or a side panel (see below); `full` for a page column or the dialog. A `full` figure narrower than 560px draws compact until it is wider again |
+| `onOpenLarger(view)` | | your larger place for "Maximize"; without it, "Maximize" opens a dialog that draws the view full, which Esc closes, giving the focus back |
 | `onPick(ref)`, `pickLabel` | , `"Open"` | a button in a picked mark's details calls it with the mark's `ref` |
-| `rowLimit` | `12` | rows tables and heatmaps show before "Show all N rows" |
+| `rowLimit` | `12` | rows full tables and heatmaps show before "Show all N rows" |
 | `metric`, `onMetricChange(id)` | the view's `metric_default` | the picked metric; without `metric` the figure keeps the reader's pick while it is on screen |
 | `order`, `onOrderChange(order)` | `"best_first"` | `best_first` or `worst_first` |
 | `highlight`, `onHighlightChange(ids)` | the view's `highlight` | the ids drawn highlighted in every view the figure draws |
@@ -475,6 +476,20 @@ handle (or its arrow keys, Home to reset) makes taller, and has "Show as table".
 with their whole meaning in their names; a click or Enter writes their values under the chart.
 Lines and groups are picked from a numbered legend; the heatmap is one Tab stop moved with the
 arrow keys. Nothing shows on hover alone.
+
+Compact is drawn to fit a side panel 360 to 520 pixels wide; "Maximize", beside the title, shows
+everything. A compact view shows:
+
+- the first 5 rows of a ranking, intervals, dist, heatmap, or table, and of a ladder's legend (every
+  line still draws), plus a highlighted row past them, then "And 15 more; Maximize shows every one";
+- labels and word columns on one line ending in "…", with the whole text in each row's name and
+  details, and no count beside a ranking's value;
+- fewer axis ticks on the same axis ends, and no range columns in "Show as table";
+- no metric line, summary note, or note under the chart, and no notes under scatter, dist, or bump;
+- the metric picker and the order button on one row, their labels for screen readers only;
+- a scatter's ranges and group lines only for the picked point, on a smaller drawing;
+- an experiment's verdict without its question and what it compares, its leaderboard compact, and
+  its other views listed by title and summary.
 
 ### Colors
 

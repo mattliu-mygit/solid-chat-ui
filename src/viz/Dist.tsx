@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { formatNumber, place, scaleAxis, seriesColor, toneWord } from "./common";
-import { Frame, PickButton, ToneWord, type TableModel, type ViewContext } from "./Frame";
+import { firstRows, Frame, MoreInLarger, PickButton, tickCount, ToneWord, type TableModel, type ViewContext } from "./Frame";
 import type { DistMode, DistRow, DistView } from "./spec";
 
 /** Under this many values per row, auto draws every value; up to RAINCLOUD_MAX, a raincloud; above, a box. */
@@ -13,6 +13,8 @@ const DOT_STEP = 7.5;
 /** With stack "across": the distance between dots side by side, in pixels, and the row's height. */
 const ACROSS_STEP = 4;
 const ACROSS_HEIGHT = 16;
+/** Compact, with stack "across": at most this many equal values side by side before the next line. */
+const ACROSS_COMPACT = 8;
 /** Values closer than this share of the axis stack as one, in points mode. */
 const STACK_BIN = 1 / 80;
 /** The darkest and lightest count segment, as heat percentages; the text keeps 4.5:1 up to the darkest, as in the heatmap. */
@@ -80,7 +82,8 @@ const pct = (share: number) => `${(Math.min(1, Math.max(0, share)) * 100).toFixe
  * facet draw in one panel per facet; the same id in two facets is the same member, and a click or
  * Enter highlights it in every panel and every view the figure draws. In points mode, rows'
  * `groups` color each dot by its group with a key above, and stack "across" puts equal values
- * side by side in group order, so a row stays one dot tall.
+ * side by side in group order, so a row stays one dot tall. Compact, the first 5 rows show (and the
+ * highlighted one), with fewer ticks and no note under the chart.
  */
 export function Dist(props: { view: DistView; ctx: ViewContext }) {
   const data = () => props.view.data;
@@ -90,15 +93,18 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
   const levels = createMemo(() => data().levels ?? [...new Set(data().rows.flatMap(measured))].sort((a, b) => a - b));
   const axis = createMemo(() => {
     const values = data().rows.flatMap(measured);
-    return scaleAxis(data().levels ? [...values, ...data().levels!] : values, metric() ?? {});
+    return scaleAxis(data().levels ? [...values, ...data().levels!] : values, metric() ?? {}, tickCount(props.ctx));
   });
   // With stack "across", the axis ends sit 10% in, so a cluster of dots at either end stays on the track.
   const x = (value: number) => (across() ? place(axis(), 0.1, 0.9) : place(axis(), 0, 1))(value);
-  const facets = createMemo(() => {
-    const names = [...new Set(data().rows.map((row) => row.facet))];
-    return names.length === 1 && names[0] === undefined ? [{ name: undefined, rows: data().rows }] : names.map((name) => ({ name: name ?? "Other", rows: data().rows.filter((row) => row.facet === name) }));
-  });
   const on = (row: DistRow) => props.ctx.choice.highlight().includes(row.id);
+  const compact = () => props.ctx.mode === "compact";
+  /** The rows drawn: every one, or compact the first ones and the highlighted one. */
+  const drawn = createMemo(() => firstRows(data().rows, props.ctx, on));
+  const facets = createMemo(() => {
+    const names = [...new Set(drawn().map((row) => row.facet))];
+    return names.length === 1 && names[0] === undefined ? [{ name: undefined, rows: drawn() }] : names.map((name) => ({ name: name ?? "Other", rows: drawn().filter((row) => row.facet === name) }));
+  });
   const anyOn = () => data().rows.some(on);
   const toggle = (row: DistRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
   const picked = () => data().rows.find(on) ?? null;
@@ -172,14 +178,22 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
     const sizes = new Map<number, number>();
     for (const { bin } of pairs) sizes.set(bin, (sizes.get(bin) ?? 0) + 1);
     const seen = new Map<number, number>();
+    // Compact, a run of equal values wraps after ACROSS_COMPACT dots, so it stays narrow on a narrow track.
+    const perLine = compact() ? ACROSS_COMPACT : Infinity;
     return pairs.map(({ value, group, bin }) => {
       const level = seen.get(bin) ?? 0;
       seen.set(bin, level + 1);
-      return { value, level: across() ? 0 : level, offset: across() ? (level - (sizes.get(bin)! - 1) / 2) * ACROSS_STEP : 0, color: group === undefined ? undefined : seriesColor(order(group)) };
+      const inLine = Math.min(perLine, sizes.get(bin)!);
+      return {
+        value,
+        level: across() ? Math.floor(level / perLine) : level,
+        offset: across() ? ((level % perLine) - (inLine - 1) / 2) * ACROSS_STEP : 0,
+        color: group === undefined ? undefined : seriesColor(order(group)),
+      };
     });
   };
   const trackHeight = (row: DistRow) => {
-    if (mode() === "points" && across()) return ACROSS_HEIGHT;
+    if (mode() === "points" && across()) return ACROSS_HEIGHT + ACROSS_STEP * Math.max(0, ...stacks(row).map((dot) => dot.level));
     if (mode() === "points") return Math.max(24, 8 + DOT_STEP * Math.max(1, ...stacks(row).map((dot) => dot.level + 1)));
     return mode() === "raincloud" ? 64 : 28;
   };
@@ -235,7 +249,7 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
         </Show>
         <For each={d().dots}>
           {(dot) => (
-            <svg x={pct(x(dot.value))} y={across() ? d().height / 2 : d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
+            <svg x={pct(x(dot.value))} y={across() ? ACROSS_HEIGHT / 2 + dot.level * ACROSS_STEP : d().height - 4 - DOT - dot.level * DOT_STEP} overflow="visible">
               <circle class="dt-dist-dot" cx={dot.offset} r={across() ? DOT * 0.8 : DOT} style={dot.color ? { fill: dot.color } : undefined} />
             </svg>
           )}
@@ -271,7 +285,9 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
     const values = measured(row);
     if (!values.length) return "—";
     const five = fiveNumbers(values);
-    return mode() === "counts" ? `n ${values.length}` : `median ${formatNumber(five.median, decimals())}, n ${values.length}`;
+    if (mode() === "counts") return `n ${values.length}`;
+    // Compact, the median alone; the row's name and details give n.
+    return compact() ? `median ${formatNumber(five.median, decimals())}` : `median ${formatNumber(five.median, decimals())}, n ${values.length}`;
   };
   return (
     <Frame
@@ -296,7 +312,7 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
             </For>
           </ul>
         </Show>
-        <Show when={mode() === "counts"}>
+        <Show when={!compact() && mode() === "counts"}>
           <p class="dt-order">
             Each bar splits a row's values by {metric()?.label ?? "score"}, {formatNumber(levels()[0], decimals())} at the left to {formatNumber(levels().at(-1), decimals())} at the right, darker for higher; a segment says its{" "}
             {metric()?.label ?? "score"} and count.
@@ -353,7 +369,8 @@ export function Dist(props: { view: DistView; ctx: ViewContext }) {
             </>
           )}
         </For>
-        <Show when={mode() === "points" || mode() === "box" || mode() === "raincloud"}>
+        <MoreInLarger total={data().rows.length} shown={drawn().length} />
+        <Show when={!compact() && (mode() === "points" || mode() === "box" || mode() === "raincloud")}>
           <p class="dt-axis-note">
             {mode() === "points"
               ? across()

@@ -407,7 +407,7 @@ DESIGN.md allows three meanings of color: danger, the accent, and neutrals. Char
    orange, and gray tone words written beside the mark.
 5. **Large views are never cut silently.** Instead of the per-kind limits above: tables and
    heatmaps show their first rows with "Show all N rows"; charts scroll inside their box; every
-   view's box has a drag handle that also takes the arrow keys, and "Open larger" calls the app's
+   view's box has a drag handle that also takes the arrow keys, and "Open larger" (since 2026-12-10 "Maximize", see DESIGN.md) calls the app's
    `onOpenLarger(view)` (Golem shows it in its right panel) or opens a full-size dialog. Only views
    over 1 MB are rejected, with the summary and the reason.
 6. The code lives in this repository as `solid-ditto/viz`, a separate entry, so chat-only apps don't

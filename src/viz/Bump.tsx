@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { formatNumber, place, scaleAxis, seriesColor, sortByMetric, spreadApart, toneWord } from "./common";
-import { Frame, PickButton, type TableModel, type ViewContext } from "./Frame";
+import { Frame, PickButton, tickCount, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
 import type { BumpRow, BumpView } from "./spec";
 
@@ -36,7 +36,7 @@ export function Bump(props: { view: BumpView; ctx: ViewContext }) {
     });
     return table;
   });
-  const valueAxis = createMemo(() => scaleAxis(data().rows.flatMap((row) => row.values.filter((v): v is number => v !== null)), props.view.metric ?? {}));
+  const valueAxis = createMemo(() => scaleAxis(data().rows.flatMap((row) => row.values.filter((v): v is number => v !== null)), props.view.metric ?? {}, tickCount(props.ctx)));
   const most = () => Math.max(1, ...ranks().flat().filter((r): r is number => r !== null));
   const height = () => TOP + BOTTOM + Math.max(4, data().rows.length) * ROW_GAP;
   const labelRoom = () => Math.min(MAX_LABEL, Math.max(8, ...data().rows.map((row) => row.label.length))) * CHAR + 34;
@@ -133,7 +133,7 @@ export function Bump(props: { view: BumpView; ctx: ViewContext }) {
         </Show>
       }
     >
-      <svg class="dt-svg" viewBox={`0 0 ${width()} ${height()}`} style={{ "min-inline-size": `${Math.round(width() * 0.7)}px` }} aria-hidden="true">
+      <svg class="dt-svg" viewBox={`0 0 ${width()} ${height()}`} style={{ "min-inline-size": props.ctx.mode === "compact" ? undefined : `${Math.round(width() * 0.7)}px` }} aria-hidden="true">
         <Show when={!showRank()}>
           <YAxis ticks={valueAxis().ticks} y={(value) => place(valueAxis(), height() - BOTTOM, TOP)(value)} left={left() - 8} right={x(data().columns.length - 1)} />
         </Show>
@@ -184,7 +184,7 @@ export function Bump(props: { view: BumpView; ctx: ViewContext }) {
         onPick={(id) => props.ctx.choice.setHighlight(id === null ? [] : [id])}
         items={listed().map(({ row, index }) => ({ id: row.id, index, label: row.label, tone: row.tone, words: row.words, aria: `${index + 1}. ${words(index)}` }))}
       />
-      <p class="dt-axis-note">
+      <p class="dt-axis-note" hidden={props.ctx.mode === "compact"}>
         {showRank() ? "Rank 1 is at the top, counted from the best in each column. " : ""}
         {changed()} of {data().rows.length} rows change places against another; their lines keep full color, the others are lighter.
       </p>

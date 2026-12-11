@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { axisFor, bestSoFar, formatNumber, pressKeys, scale, seriesColor, spreadApart } from "./common";
-import { Frame, PickButton, type TableModel, type ViewContext } from "./Frame";
+import { Frame, PickButton, tickCount, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
 import type { SeriesView } from "./spec";
 
@@ -47,12 +47,12 @@ export function Series(props: { view: SeriesView; ctx: ViewContext }) {
   const all = () => lines().flatMap((entry) => entry.points);
   const xAxis = createMemo(() => {
     const xs = all().map((p) => p.x);
-    if (!time()) return axisFor(xs, {}, 6);
+    if (!time()) return axisFor(xs, {}, tickCount(props.ctx) + 1);
     const [min, max] = [Math.min(...xs), Math.max(...xs)];
     const span = max - min || DAY;
     return { min, max: min + span, ticks: [0, 0.25, 0.5, 0.75, 1].map((share) => min + share * span) };
   });
-  const yAxis = createMemo(() => axisFor(all().flatMap((p) => [p.y, p.lo ?? p.y, p.hi ?? p.y]), metric() ?? {}));
+  const yAxis = createMemo(() => axisFor(all().flatMap((p) => [p.y, p.lo ?? p.y, p.hi ?? p.y]), metric() ?? {}, tickCount(props.ctx)));
   const x = (value: number) => scale(xAxis().min, xAxis().max, LEFT, WIDTH - RIGHT)(value);
   const y = (value: number) => scale(yAxis().min, yAxis().max, HEIGHT - BOTTOM, TOP)(value);
   const xText = (value: number | string) => {
@@ -131,7 +131,7 @@ export function Series(props: { view: SeriesView; ctx: ViewContext }) {
         </Show>
       }
     >
-      <svg class="dt-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} style={{ "min-inline-size": `${Math.round(WIDTH * 0.7)}px` }} role="group" aria-label={`${props.view.title}: chart`}>
+      <svg class="dt-svg" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} style={{ "min-inline-size": props.ctx.mode === "compact" ? undefined : `${Math.round(WIDTH * 0.7)}px` }} role="group" aria-label={`${props.view.title}: chart`}>
         <YAxis ticks={yAxis().ticks} y={y} left={LEFT} right={WIDTH - RIGHT} />
         <g aria-hidden="true">
           <For each={xAxis().ticks}>

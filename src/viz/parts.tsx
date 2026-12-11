@@ -1,7 +1,7 @@
 // SVG and list pieces the line charts (ladder, series) and scatter share.
 import { For, Show } from "solid-js";
 import { formatNumber, seriesColor, shapeOf, shapePath } from "./common";
-import { ToneWord } from "./Frame";
+import { firstRows, MoreInLarger, ToneWord, type ViewContext } from "./Frame";
 import type { Tone } from "./spec";
 
 /** A marker of the item at index: its color and its shape. */
@@ -50,12 +50,15 @@ export interface LegendItem {
 
 /**
  * The key to a chart's lines or groups: each item's marker, number, and label, as a button that
- * picks it (and picks it off again). It is the keyboard's way to every line.
+ * picks it (and picks it off again). It is the keyboard's way to every line. With `ctx` and compact,
+ * it lists the first 5 items and the picked one, and says how many more Maximize shows.
  */
-export function Legend(props: { label: string; items: LegendItem[]; picked: string | null; onPick: (id: string | null) => void }) {
+export function Legend(props: { label: string; items: LegendItem[]; picked: string | null; onPick: (id: string | null) => void; ctx?: ViewContext }) {
+  const shown = () => (props.ctx ? firstRows(props.items, props.ctx, (item) => item.id === props.picked) : props.items);
   return (
+    <>
     <ol class="dt-legend" aria-label={props.label}>
-      <For each={props.items}>
+      <For each={shown()}>
         {(item) => (
           <li>
             <button type="button" class="dt-legend-item" aria-pressed={props.picked === item.id ? "true" : "false"} aria-label={item.aria} onClick={() => props.onPick(props.picked === item.id ? null : item.id)}>
@@ -71,5 +74,7 @@ export function Legend(props: { label: string; items: LegendItem[]; picked: stri
         )}
       </For>
     </ol>
+    <MoreInLarger total={props.items.length} shown={shown().length} />
+    </>
   );
 }

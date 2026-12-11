@@ -181,22 +181,6 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if (!(await leaders.getByRole("table", { name: "Judges by rung pairs ordered right, as a table" }).isVisible())) fail(`${name} viz: Show as table didn't show the table`);
   await leaders.getByRole("button", { name: "Show as chart" }).click();
   if (!(await first.isVisible())) fail(`${name} viz: Show as chart didn't bring the chart back`);
-  // Open larger opens a dialog with the view; Esc closes it and the focus goes back to the button.
-  const larger = leaders.getByRole("button", { name: "Open larger" });
-  await larger.focus();
-  await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Judges by rung pairs ordered right", exact: true });
-  const opened = await dialog.waitFor({ timeout: 2000 }).then(() => true, () => false);
-  if (!opened) fail(`${name} viz: Open larger didn't open the dialog`);
-  else {
-    if (!(await dialog.getByRole("button", { name: /^Rank 1\. swe-2-medium/ }).isVisible())) fail(`${name} viz: the dialog doesn't draw the view`);
-    await page.waitForFunction(() => document.activeElement?.closest("[role=dialog]"), null, { timeout: 2000 }).catch(() => fail(`${name} viz: the dialog didn't take the focus`));
-    await page.keyboard.press("Escape");
-    const closed = await dialog.waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false);
-    if (!closed) fail(`${name} viz: Esc didn't close the dialog`);
-    const back = await page.waitForFunction((el) => el === document.activeElement, await larger.elementHandle(), { timeout: 2000 }).then(() => true, () => false);
-    if (!back) fail(`${name} viz: after Esc the focus didn't go back to Open larger (focus on ${await focusedName()})`);
-  }
   // The metric picker from the keyboard: typing a letter on the focused select picks the metric
   // that starts with it, the rows re-rank, and the live region says so.
   const judges = vizLight.getByRole("figure", { name: "Judges on the quality ladder, by a metric you pick", exact: true });
@@ -244,6 +228,47 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if (errors.length) fail(`${name} viz page errors: ${errors.join("; ")}`);
   else console.log(`ok ${name} viz: keyboard paths, no page errors`);
   await page.screenshot({ path: `${out}/ditto-viz-gallery-${name}.png`, fullPage: true });
+
+  // The study drawn compact, as in a side panel: the first 5 rows and "and N more"; Maximize opens a
+  // dialog that draws every row; Esc closes it and the focus goes back to Maximize.
+  await page.goto(`${vizUrl}?study&mode=compact`);
+  const steps = page.getByRole("group", { name: "light theme" }).getByRole("figure", { name: "Steps ranked by the metric you pick", exact: true });
+  await steps.waitFor();
+  await page.addScriptTag({ content: axeSource });
+  const compactViolations = await page.evaluate(async () => {
+    const found = [];
+    for (const mode of ["light", "dark"]) {
+      const result = await window.axe.run({ include: [[`[data-theme="${mode}"]`]] }, { rules: { region: { enabled: false } } });
+      found.push(...result.violations.map((v) => `${mode} ${v.id} (${v.nodes.length}): ${v.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(", ")}`));
+    }
+    return found;
+  });
+  if (compactViolations.length) fail(`${name} viz compact axe: ${compactViolations.join("; ")}`);
+  if ((await steps.getByRole("button", { name: /^Rank / }).count()) !== 5 || !(await steps.getByText("And 15 more; Maximize shows every one.").isVisible())) fail(`${name} viz: the compact leaderboard didn't show its first 5 rows and say how many more`);
+  const maximize = steps.getByRole("button", { name: "Maximize" });
+  await maximize.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Steps ranked by the metric you pick", exact: true });
+  const opened = await dialog.waitFor({ timeout: 2000 }).then(() => true, () => false);
+  if (!opened) fail(`${name} viz: Maximize didn't open the dialog`);
+  else {
+    if ((await dialog.getByRole("button", { name: /^Rank / }).count()) !== 20) fail(`${name} viz: the dialog doesn't draw every row`);
+    await page.waitForFunction(() => document.activeElement?.closest("[role=dialog]"), null, { timeout: 2000 }).catch(() => fail(`${name} viz: the dialog didn't take the focus`));
+    await page.keyboard.press("Escape");
+    const closed = await dialog.waitFor({ state: "hidden", timeout: 2000 }).then(() => true, () => false);
+    if (!closed) fail(`${name} viz: Esc didn't close the dialog`);
+    const back = await page.waitForFunction((el) => el === document.activeElement, await maximize.elementHandle(), { timeout: 2000 }).then(() => true, () => false);
+    if (!back) fail(`${name} viz: after Esc the focus didn't go back to Maximize (focus on ${await focusedName()})`);
+  }
+  // A full figure in a narrow window draws compact on its own.
+  await page.setViewportSize({ width: 400, height: 900 });
+  await page.goto(`${vizUrl}?study&theme=light`);
+  const narrow = page.getByRole("figure", { name: "Steps ranked by the metric you pick", exact: true });
+  await narrow.waitFor();
+  const narrowMode = await page.waitForFunction(() => document.querySelector('[data-study="Leaderboard"] .dt-view')?.getAttribute("data-mode") === "compact", null, { timeout: 2000 }).then(() => true, () => false);
+  if (!narrowMode) fail(`${name} viz: a full figure 400 pixels wide didn't draw compact`);
+  if (errors.length) fail(`${name} viz compact page errors: ${errors.join("; ")}`);
+  else console.log(`ok ${name} viz compact: first rows, Maximize and Esc, narrow figures compact, axe clean`);
   await browser.close();
 }
 await server.close();

@@ -1,6 +1,6 @@
 import { createMemo, For, Show } from "solid-js";
 import { axisFor, cellParts, formatNumber, rankText, scale, seriesColor, sortByMetric, spreadApart, toneWord } from "./common";
-import { DataTable, Frame, Pickers, PickButton, useMetric, type TableModel, type ViewContext } from "./Frame";
+import { COMPACT_ROWS, DataTable, Frame, Pickers, PickButton, tickCount, useMetric, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
 import type { LadderMember, LadderView, MetricValue } from "./spec";
 
@@ -80,8 +80,10 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
     const name = members().find((member) => member.id === picked())?.label;
     return name ? Math.max(RIGHT, 20 + name.length * NAME_CHAR) : RIGHT;
   };
-  const width = () => Math.max(560, LEFT + right() + rungs().length * 110);
-  const axis = createMemo(() => axisFor(members().flatMap((member) => Object.values(member.values).filter((value): value is number => value !== null)), props.view.metric ?? {}));
+  const compact = () => props.ctx.mode === "compact";
+  // Compact, the rungs sit closer, so the chart fits a side panel without scrolling; their names take two lines.
+  const width = () => (compact() ? Math.max(380, LEFT + right() + rungs().length * 72) : Math.max(560, LEFT + right() + rungs().length * 110));
+  const axis = createMemo(() => axisFor(members().flatMap((member) => Object.values(member.values).filter((value): value is number => value !== null)), props.view.metric ?? {}, tickCount(props.ctx)));
   const x = (index: number) => (rungs().length === 1 ? width() / 2 : scale(0, rungs().length - 1, LEFT + 30, width() - right() - 30)(index));
   const y = (value: number) => scale(axis().min, axis().max, height() - BOTTOM, TOP)(value);
   const metric = () => props.view.metric;
@@ -165,18 +167,18 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
                 <PickButton target={found().member.ref} ctx={props.ctx} />
               </p>
               <Show when={found().member.items && Object.keys(found().member.items!).length}>
-                <DataTable model={itemsTable(found().member)} limit={props.ctx.rowLimit} label={`${found().member.label}: values per item`} />
+                <DataTable model={itemsTable(found().member)} limit={compact() ? COMPACT_ROWS : props.ctx.rowLimit} compact={compact()} label={`${found().member.label}: values per item`} />
               </Show>
             </div>
           )}
         </Show>
       }
     >
-      <svg class="dt-svg" viewBox={`0 0 ${width()} ${height()}`} style={{ "min-inline-size": `${Math.round(width() * 0.7)}px` }} aria-hidden="true">
+      <svg class="dt-svg" viewBox={`0 0 ${width()} ${height()}`} style={{ "min-inline-size": compact() ? undefined : `${Math.round(width() * 0.7)}px` }} aria-hidden="true">
         <YAxis ticks={axis().ticks} y={y} left={LEFT} right={width() - right()} />
         <For each={rungs()}>
           {(rung, index) => (
-            <text class="dt-axis-text" x={x(index())} y={height() - BOTTOM + 18} text-anchor="middle">
+            <text class="dt-axis-text" x={x(index())} y={height() - BOTTOM + (compact() && index() % 2 ? 32 : 18)} text-anchor="middle">
               {rung.place} {rung.rung}
             </text>
           )}
@@ -217,6 +219,7 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
         </For>
       </svg>
       <Legend
+        ctx={props.ctx}
         label="Members"
         picked={picked()}
         onPick={setPicked}

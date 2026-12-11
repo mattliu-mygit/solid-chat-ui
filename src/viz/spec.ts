@@ -186,9 +186,9 @@ export type HeatmapView = Envelope<
     /**
      * Which cells write their number. "all" (default); "select": only the picked row's (in a
      * matrix, the picked member's row and column), with small square cells under turned column names
-     * so many columns fit; "none": small cells and no numbers, which the details still give.
+     * so many columns fit.
      */
-    numbers?: "all" | "select" | "none";
+    numbers?: "all" | "select";
     rows: string[];
     columns: string[];
     /** One array per row, one cell per column; null is "not measured". */
@@ -258,8 +258,8 @@ export type ScatterView = Envelope<
     labels?: "auto" | "all" | "frontier" | "none";
     /** "group" joins each group's points with a line, in the order the points are given; "selected" joins only the picked point's group. */
     connect?: "group" | "selected";
-    /** Which points draw their ranges (x_lo … y_hi): "all" (default), "selected" (the picked point's only), or "none". The table and details always give them. */
-    intervals?: "all" | "selected" | "none";
+    /** Which points draw their ranges (x_lo … y_hi): "all" (default) or "selected" (the picked point's only). The table and details always give them. */
+    intervals?: "all" | "selected";
     facet_label?: string;
   }
 >;
@@ -564,7 +564,7 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       ),
       "value_label?": str(),
     }),
-  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select", "none"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
   series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
   scatter: () =>
     obj({
@@ -575,7 +575,7 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       "frontier?": oneOf([true, false]),
       "labels?": oneOf(["auto", "all", "frontier", "none"]),
       "connect?": oneOf(["group", "selected"]),
-      "intervals?": oneOf(["all", "selected", "none"]),
+      "intervals?": oneOf(["all", "selected"]),
       "facet_label?": str(),
     }),
   table: () => obj({ columns: arr(obj({ label: str(), "unit?": str(), "decimals?": decimals })), rows: arr(arr(tableCell)) }),

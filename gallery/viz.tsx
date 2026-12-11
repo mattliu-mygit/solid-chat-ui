@@ -4,15 +4,15 @@ import "../src/styles.css";
 import "./gallery.css";
 import { Markdown } from "../src";
 import { validateView, ViewBlock, ViewFigure, type View } from "../src/viz";
-import { Study, studyOnly, Switcher } from "./study";
-import { VARIANTS } from "./study-fixtures";
+import { Study, studyOnly, Switcher, themes } from "./study";
+import { STUDY } from "./study-fixtures";
 import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
 
 // The viz gallery: every view kind with the judge-ladder study's data, in a light and a dark theme,
 // an experiment drawn compact (as in chat) and full (as in a panel), and an agent's reply with
 // ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView. At the top,
-// Golem's judge study in the variants the dev switcher picks (gallery/study.tsx).
-for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, ...Object.values(VARIANTS).flatMap((chart) => chart.variants.map(([, , view]) => view))]) {
+// Golem's judge study, full or compact as the dev switcher picks (gallery/study.tsx).
+for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, ...STUDY.map(([, view]) => view)]) {
   const result = validateView(view);
   if (!result.ok) throw new Error(`${view.title}: ${JSON.stringify(result.problems)}`);
 }
@@ -53,7 +53,7 @@ function Theme(props: { mode: "light" | "dark" }) {
       <For each={kinds}>
         {([kind, view]) => (
           <Section title={kind}>
-            <ViewFigure view={view} onPick={setPicked} pickLabel="Open the step" />
+            <ViewFigure view={view} mode="full" onPick={setPicked} pickLabel="Open the step" />
           </Section>
         )}
       </For>
@@ -63,11 +63,11 @@ function Theme(props: { mode: "light" | "dark" }) {
       <Section title="experiment, full: one metric picker and one highlight for every view">
         <ViewFigure view={{ ...experiment, title: "Which judge orders the quality ladder best, in full" }} mode="full" />
       </Section>
-      <Section title="experiment, compact; Open larger goes to the panel beside it">
+      <Section title="experiment, compact; Maximize goes to the panel beside it">
         <ViewFigure view={experiment} onOpenLarger={setPanel} />
       </Section>
       <Section title="The app's panel (onOpenLarger)">
-        {panel() ? <ViewFigure view={panel()!} mode="full" /> : <p class="g-note">Open larger on the experiment above shows it here.</p>}
+        {panel() ? <ViewFigure view={panel()!} mode="full" /> : <p class="g-note">Maximize on the experiment above shows it here.</p>}
       </Section>
       <Section title="An agent's reply: ditto-view blocks through Markdown's fences">
         <Markdown content={REPLY} fences={{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }} />
@@ -80,8 +80,7 @@ function Theme(props: { mode: "light" | "dark" }) {
 render(
   () => (
     <main class="g-page g-viz">
-      <Theme mode="light" />
-      <Theme mode="dark" />
+      <For each={themes}>{(mode) => <Theme mode={mode} />}</For>
       <Switcher />
     </main>
   ),

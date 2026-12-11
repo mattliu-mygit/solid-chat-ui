@@ -1,11 +1,13 @@
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { formatNumber, place, pressKeys, scaleAxis, seriesColor, spreadApart, type ScaleAxis } from "./common";
-import { Frame, PickButton, type TableModel, type ViewContext } from "./Frame";
+import { formatNumber, place, pressKeys, rankText, scaleAxis, seriesColor, sortByMetric, spreadApart, type ScaleAxis } from "./common";
+import { Frame, PickButton, tickCount, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
 import type { Axis, ScatterPoint, ScatterView } from "./spec";
 
 const WIDTH = 520;
 const HEIGHT = 380;
+const COMPACT_WIDTH = 360;
+const COMPACT_HEIGHT = 280;
 const LEFT = 52;
 const RIGHT = 24;
 const TOP = 16;
@@ -62,10 +64,12 @@ function betterCorner(x: Axis, y: Axis): { arrow: string; words: string; right: 
  * where x equals y: on it the two agree. With frontier, a step line joins the points no other point
  * beats on both axes, and the points it leaves out are lighter. connect "group" joins a group's
  * points in their given order, such as one model's thinking levels ("selected": only the picked
- * point's group; points with no group are never joined). intervals "selected" or "none" draws
- * fewer ranges. Axes may be log. Points with a
- * facet draw in one panel per facet on shared axes. A click or Enter on a mark highlights its
- * points (in every view the figure draws) and writes them under the chart; the legend picks a group.
+ * point's group; points with no group are never joined). intervals "selected" draws only the
+ * picked point's ranges. Axes may be log. Points with a facet draw in one panel per facet on shared
+ * axes. A click or Enter on a mark highlights its points (in every view the figure draws) and
+ * writes them under the chart; the legend picks a group. Compact, ranges and group lines draw only
+ * for the picked point, with fewer ticks. Its table ranks the points by y (best first, with y's
+ * direction), with x beside.
  */
 export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
   const [group, setGroup] = createSignal<string | null>(null);
@@ -92,13 +96,18 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
   });
   const marks = () => panels().flatMap((panel) => panel.marks);
   const most = () => Math.max(1, ...marks().map((mark) => mark.count));
-  const intervals = () => data().intervals ?? "all";
-  // Ranges widen the axes only when they can draw, so the axes don't move when the pick changes.
-  const ranged = () => intervals() !== "none";
-  const xAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => (ranged() ? [p.x, p.x_lo ?? p.x, p.x_hi ?? p.x] : [p.x])), data().x));
-  const yAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => (ranged() ? [p.y, p.y_lo ?? p.y, p.y_hi ?? p.y] : [p.y])), data().y));
-  const x = (value: number) => place(xAxis(), LEFT, WIDTH - RIGHT)(value);
-  const y = (value: number) => place(yAxis(), HEIGHT - BOTTOM, TOP)(value);
+  const compact = () => props.ctx.mode === "compact";
+  // Compact, a smaller drawing, so its 11px text stays near 11px in a side panel.
+  const W = () => (compact() ? COMPACT_WIDTH : WIDTH);
+  const H = () => (compact() ? COMPACT_HEIGHT : HEIGHT);
+  /** Compact, only the picked point's ranges and group line draw, whatever the view asks. */
+  const intervals = () => (compact() ? "selected" : (data().intervals ?? "all"));
+  const connect = () => (compact() && data().connect ? "selected" : data().connect);
+  // The axes take in every range, drawn or not, so they don't move when the pick changes.
+  const xAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.x, p.x_lo ?? p.x, p.x_hi ?? p.x]), data().x, tickCount(props.ctx)));
+  const yAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.y, p.y_lo ?? p.y, p.y_hi ?? p.y]), data().y, tickCount(props.ctx)));
+  const x = (value: number) => place(xAxis(), LEFT, W() - RIGHT)(value);
+  const y = (value: number) => place(yAxis(), H() - BOTTOM, TOP)(value);
   const radius = (mark: Merged) => (most() === 1 ? 5 : 4 + 10 * Math.sqrt(mark.count / most()));
   const diagonal = () => {
     const low = Math.max(xAxis().min, yAxis().min);
@@ -142,28 +151,33 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
     const xRanged = data().points.some((p) => p.x_lo !== undefined);
     const yRanged = data().points.some((p) => p.y_lo !== undefined);
     const frontierKeys = new Set(marks().flatMap((mark) => (mark.frontier ? mark.points.map((p) => p) : [])));
+    // Ranked by y, the quality in a cost-against-quality chart, when y says which way is better.
+    const ranked = data().y.better !== undefined;
+    const listed = ranked ? sortByMetric(data().points, (p) => p.y, data().y, "best_first") : data().points.map((item) => ({ item, rank: null }));
     return {
       columns: [
+        ...(ranked ? [{ label: "Rank", numeric: true }] : []),
         { label: "Point" },
-        ...(faceted ? [{ label: data().facet_label ?? "Facet" }] : []),
-        ...(grouped ? [{ label: "Group" }] : []),
-        { label: axisName(data().x, xAxis()), numeric: true },
-        ...(xRanged ? [{ label: `${data().x.label} low`, numeric: true }, { label: `${data().x.label} high`, numeric: true }] : []),
         { label: axisName(data().y, yAxis()), numeric: true },
-        ...(yRanged ? [{ label: `${data().y.label} low`, numeric: true }, { label: `${data().y.label} high`, numeric: true }] : []),
-        ...(counted ? [{ label: "Count", numeric: true }] : []),
+        ...(yRanged ? [{ label: `${data().y.label} low`, numeric: true, range: true }, { label: `${data().y.label} high`, numeric: true, range: true }] : []),
+        { label: axisName(data().x, xAxis()), numeric: true },
+        ...(xRanged ? [{ label: `${data().x.label} low`, numeric: true, range: true }, { label: `${data().x.label} high`, numeric: true, range: true }] : []),
         ...(data().frontier ? [{ label: "Frontier" }] : []),
+        ...(grouped ? [{ label: "Group" }] : []),
+        ...(faceted ? [{ label: data().facet_label ?? "Facet" }] : []),
+        ...(counted ? [{ label: "Count", numeric: true }] : []),
       ],
-      rows: data().points.map((p) => [
+      rows: listed.map(({ item: p, rank }) => [
+        ...(ranked ? [{ text: rankText(rank), numeric: true }] : []),
         { text: p.label ?? p.id },
-        ...(faceted ? [{ text: p.facet ?? "" }] : []),
-        ...(grouped ? [{ text: p.group ?? "" }] : []),
-        { text: formatNumber(p.x), numeric: true },
-        ...(xRanged ? [{ text: formatNumber(p.x_lo), numeric: true }, { text: formatNumber(p.x_hi), numeric: true }] : []),
         { text: formatNumber(p.y), numeric: true },
         ...(yRanged ? [{ text: formatNumber(p.y_lo), numeric: true }, { text: formatNumber(p.y_hi), numeric: true }] : []),
+        { text: formatNumber(p.x), numeric: true },
+        ...(xRanged ? [{ text: formatNumber(p.x_lo), numeric: true }, { text: formatNumber(p.x_hi), numeric: true }] : []),
+        ...(data().frontier ? [frontierKeys.has(p) ? { text: "", tone: "good" as const, words: "on the frontier" } : { text: "beaten" }] : []),
+        ...(grouped ? [{ text: p.group ?? "" }] : []),
+        ...(faceted ? [{ text: p.facet ?? "" }] : []),
         ...(counted ? [{ text: formatNumber(p.count ?? 1), numeric: true }] : []),
-        ...(data().frontier ? [{ text: frontierKeys.has(p) ? "on the frontier" : "beaten" }] : []),
       ]),
     };
   };
@@ -175,9 +189,9 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
     };
     // Lines through each named group's points in their given order: every group's, or with
     // "selected" only the picked point's. Points with no group are never joined.
-    const joined = (name: string) => name !== "" && (data().connect === "group" || (data().connect === "selected" && data().points.some((p) => (p.group ?? "") === name && props.ctx.choice.highlight().includes(p.id))));
+    const joined = (name: string) => name !== "" && (connect() === "group" || (connect() === "selected" && data().points.some((p) => (p.group ?? "") === name && props.ctx.choice.highlight().includes(p.id))));
     const connections = () =>
-      data().connect
+      connect()
         ? groups().map((name, index) => {
             const points = data().points.filter((p) => (p.group ?? "") === name && (panel.name === undefined || (p.facet ?? "Other") === panel.name));
             return { index, d: points.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(""), name, count: points.length };
@@ -189,35 +203,35 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
         shown.map((mark) => y(mark.y) + 4),
         LABEL_GAP,
         TOP,
-        HEIGHT - BOTTOM,
+        H() - BOTTOM,
       );
       return shown.map((mark, i) => ({ mark, y: spread[i] }));
     });
-    const whiskers = () => (intervals() === "none" ? [] : panel.marks.filter((mark) => intervals() === "all" || on(mark)).flatMap((mark) => mark.points.map((p) => ({ p, mark }))));
+    const whiskers = () => panel.marks.filter((mark) => intervals() === "all" || on(mark)).flatMap((mark) => mark.points.map((p) => ({ p, mark })));
     return (
       <svg
         class={{ "dt-svg": true, "dt-svg-square": true, "dt-panel": panel.name !== undefined }}
-        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        style={{ "min-inline-size": `${Math.round(WIDTH * (panel.name === undefined ? 0.7 : 0.55))}px` }}
+        viewBox={`0 0 ${W()} ${H()}`}
+        style={{ "min-inline-size": compact() ? undefined : `${Math.round(W() * (panel.name === undefined ? 0.7 : 0.55))}px` }}
         role="group"
         aria-label={`${props.view.title}${panel.name !== undefined ? `, ${panel.name}` : ""}: chart`}
       >
-        <YAxis ticks={yAxis().ticks} y={y} left={LEFT} right={WIDTH - RIGHT} />
+        <YAxis ticks={yAxis().ticks} y={y} left={LEFT} right={W() - RIGHT} />
         <g aria-hidden="true">
           <For each={xAxis().ticks}>
             {(tick) => (
               <>
-                <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1={TOP} y2={HEIGHT - BOTTOM} />
-                <text class="dt-axis-text" x={x(tick)} y={HEIGHT - BOTTOM + 16} text-anchor="middle">
+                <line class="dt-grid" x1={x(tick)} x2={x(tick)} y1={TOP} y2={H() - BOTTOM} />
+                <text class="dt-axis-text" x={x(tick)} y={H() - BOTTOM + 16} text-anchor="middle">
                   {formatNumber(tick)}
                 </text>
               </>
             )}
           </For>
-          <text class="dt-axis-text" x={(LEFT + WIDTH - RIGHT) / 2} y={HEIGHT - 6} text-anchor="middle">
+          <text class="dt-axis-text" x={(LEFT + W() - RIGHT) / 2} y={H() - 6} text-anchor="middle">
             {axisName(data().x, xAxis())}
           </text>
-          <text class="dt-axis-text" x={12} y={(TOP + HEIGHT - BOTTOM) / 2} text-anchor="middle" transform={`rotate(-90 12 ${(TOP + HEIGHT - BOTTOM) / 2})`}>
+          <text class="dt-axis-text" x={12} y={(TOP + H() - BOTTOM) / 2} text-anchor="middle" transform={`rotate(-90 12 ${(TOP + H() - BOTTOM) / 2})`}>
             {axisName(data().y, yAxis())}
           </text>
           <Show when={panel.name}>
@@ -229,7 +243,7 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
           </Show>
           <Show when={corner()}>
             {(c) => (
-              <text class="dt-axis-text dt-corner" x={c().right ? WIDTH - RIGHT - 4 : LEFT + 4} y={c().top ? TOP + (panel.name ? 28 : 12) : HEIGHT - BOTTOM - 6} text-anchor={c().right ? "end" : "start"}>
+              <text class="dt-axis-text dt-corner" x={c().right ? W() - RIGHT - 4 : LEFT + 4} y={c().top ? TOP + (panel.name ? 28 : 12) : H() - BOTTOM - 6} text-anchor={c().right ? "end" : "start"}>
                 {c().arrow} better
               </text>
             )}
@@ -323,12 +337,12 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
           items={groups().map((name, index) => ({ id: name, index, label: name || "no group", aria: `${index + 1}. ${name || "no group"}: ${data().points.filter((p) => (p.group ?? "") === name).length} points` }))}
         />
       </Show>
-      <Show when={data().frontier || corner() || data().connect}>
+      <Show when={!compact() && (data().frontier || corner() || data().connect)}>
         <p class="dt-axis-note">
           {[
             corner() ? `Better is ${corner()!.words}.` : "",
             data().frontier ? `Solid step line: the frontier, ${marks().filter((mark) => mark.frontier).length} points no other point beats on both axes; lighter points are beaten.` : "",
-            data().connect === "group" ? "Thin lines join each group's points in the given order." : data().connect === "selected" && groups().some(Boolean) ? "Pick a point to join its group's points in order." : "",
+            connect() === "group" ? "Thin lines join each group's points in the given order." : connect() === "selected" && groups().some(Boolean) ? "Pick a point to join its group's points in order." : "",
             intervals() === "selected" && data().points.some((p) => p.x_lo !== undefined || p.y_lo !== undefined) ? "Pick a point for its range." : "",
           ]
             .filter(Boolean)

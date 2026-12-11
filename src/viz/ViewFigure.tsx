@@ -1,11 +1,11 @@
 import * as dialog from "@zag-js/dialog";
-import { createMemo, createSignal, createUniqueId, For, Match, omit, Show, Switch } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Match, omit, onSettled, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { spread, useMachine } from "../zag";
 import { Bump } from "./Bump";
 import { formatNumber, metricDefs } from "./common";
 import { Dist } from "./Dist";
-import { DataTable, Frame, Pickers, type Choice, type TableModel, type ViewContext } from "./Frame";
+import { COMPACT_ROWS, DataTable, Frame, Maximize, Pickers, type Choice, type TableModel, type ViewContext } from "./Frame";
 import { Heatmap } from "./Heatmap";
 import { Ladder } from "./Ladder";
 import { Rows } from "./Rows";
@@ -16,15 +16,20 @@ import { validateView, type ExperimentView, type Order, type TableView, type Vie
 export interface ViewFigureProps {
   /** A view validateView accepted. */
   view: View;
-  /** compact (default) for a chat message: an experiment lists its views, and every view has "Open larger". full for a panel or the larger view: everything drawn, no "Open larger". */
+  /**
+   * compact (default) for a chat message or a narrow panel: the first 5 rows and "and N more",
+   * shorter labels, fewer ticks, no secondary captions, one row of controls, an experiment's views
+   * listed, and "Maximize". full: everything drawn, no "Maximize". A full figure narrower than
+   * 560px draws compact, with "Maximize", until it is wide enough again.
+   */
   mode?: "compact" | "full";
-  /** Shows the view in the app's own larger place, such as a side panel. Without it, "Open larger" opens a dialog. */
+  /** Shows the view in the app's own larger place. Without it, "Maximize" opens a dialog that draws it full. */
   onOpenLarger?: (view: View) => void;
   /** Called with a picked mark's ref, from a button in the mark's details. Without it, refs are ignored. */
   onPick?: (ref: string) => void;
   /** The words on that button. Default "Open". */
   pickLabel?: string;
-  /** How many rows tables and heatmaps show before "Show all". Default 12. */
+  /** How many rows full tables and heatmaps show before "Show all". Default 12. */
   rowLimit?: number;
   /** The picked metric's id, for a view (or experiment) with `metrics`. Without it, the figure keeps the reader's pick while it is on screen. */
   metric?: string;
@@ -56,7 +61,7 @@ function Table(props: { view: TableView; ctx: ViewContext }) {
   };
   return (
     <Frame view={props.view} ctx={props.ctx}>
-      <DataTable model={model()} limit={props.ctx.rowLimit} label={props.view.title} />
+      <DataTable model={model()} limit={props.ctx.mode === "compact" ? COMPACT_ROWS : props.ctx.rowLimit} compact={props.ctx.mode === "compact"} label={props.view.title} />
     </Frame>
   );
 }
@@ -80,7 +85,7 @@ function Chart(props: { view: View; ctx: ViewContext }) {
 
 /**
  * experiment: the question, what is compared, and the verdict, then the leaderboard. Compact, it
- * lists its other views by title and summary, with "Open larger" for all of them; full, it draws
+ * lists its other views by title and summary, with "Maximize" for all of them; full, it draws
  * them. With `metrics`, one picker and one order button above the leaderboard drive every child
  * that carries the picked metric; the children share one highlight.
  */
@@ -88,7 +93,7 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
   const id = createUniqueId();
   const defs = createMemo(() => metricDefs(props.view));
   const active = createMemo(() => defs().find((m) => m.id === props.ctx.choice.metric()) ?? defs().find((m) => m.id === props.view.metric_default) ?? defs()[0]);
-  // Its parts draw inside it, so they don't each offer "Open larger"; with metrics, they follow its picker.
+  // Its parts draw inside it, so they don't each offer "Maximize"; with metrics, they follow its picker.
   const inner = (): ViewContext => ({
     ...props.ctx,
     openLarger: undefined,
@@ -98,18 +103,24 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
   return (
     <article class="dt-view dt-experiment" data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
       <header class="dt-caption">
-        <span class="dt-title" id={`${id}-title`}>
-          {props.view.title}
+        <span class="dt-caption-head">
+          <span class="dt-title" id={`${id}-title`}>
+            {props.view.title}
+          </span>
+          <Maximize ctx={props.ctx} />
         </span>
         <span class="dt-summary" id={`${id}-summary`}>
           {props.view.summary}
         </span>
       </header>
+      {/* Compact, the verdict alone: the question and what is compared are in the larger view. */}
       <dl class="dt-facts">
-        <dt>Question</dt>
-        <dd>{props.view.data.question}</dd>
-        <dt>Compared</dt>
-        <dd>{props.view.data.compared}</dd>
+        <Show when={props.ctx.mode === "full"}>
+          <dt>Question</dt>
+          <dd>{props.view.data.question}</dd>
+          <dt>Compared</dt>
+          <dd>{props.view.data.compared}</dd>
+        </Show>
         <dt>Verdict</dt>
         <dd>{props.view.data.verdict}</dd>
       </dl>
@@ -124,7 +135,7 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
             <section class="dt-children" aria-label={`${props.view.title}: other views`}>
               <p class="dt-children-head">
                 {views().length} more {views().length === 1 ? "view" : "views"}
-                {props.ctx.openLarger ? ", in the larger view:" : ":"}
+                {props.ctx.openLarger ? "; Maximize draws them:" : ":"}
               </p>
               <ul>
                 <For each={views()}>
@@ -141,14 +152,7 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
           <For each={views()}>{(child) => <Chart view={child} ctx={inner()} />}</For>
         </Show>
       </Show>
-      <Show when={props.ctx.openLarger}>
-        <div class="dt-actions">
-          <button type="button" class="sc-button" onClick={() => props.ctx.openLarger?.()}>
-            Open larger
-          </button>
-        </div>
-      </Show>
-      <Show when={props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
+      <Show when={props.ctx.mode === "full" && props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
     </article>
   );
 }
@@ -187,13 +191,31 @@ function LargerDialog(props: { open: boolean; title: string; onClose: () => void
   );
 }
 
+/** Below this width, in pixels, a full figure draws compact: a side panel of 360 to 520 is compact, a page column is full. */
+const NARROW = 560;
+
 /**
- * Draws a view that validateView accepted: its title and summary, the chart, "Show as table", and
- * "Open larger", which calls onOpenLarger or opens a dialog with the view drawn full.
+ * Draws a view that validateView accepted: its title and summary, the chart, "Show as table", and,
+ * compact, "Maximize", which calls onOpenLarger or opens a dialog with the view drawn full.
  */
 export function ViewFigure(props: ViewFigureProps) {
+  return <Figure {...props} fit />;
+}
+
+/** ViewFigure; `fit` draws a full figure compact while it is narrower than NARROW. The dialog's figure doesn't fit: it is the place where everything shows. */
+function Figure(props: ViewFigureProps & { fit: boolean }) {
   const [large, setLarge] = createSignal(false);
-  const mode = () => props.mode ?? "compact";
+  const [narrow, setNarrow] = createSignal(false);
+  let root: HTMLDivElement | undefined;
+  onSettled(() => {
+    if (!root) return;
+    const target = root;
+    // The figure's own width, which its container sets; drawing compact doesn't change it, so this doesn't loop.
+    const observer = new ResizeObserver(() => setNarrow(target.clientWidth > 0 && target.clientWidth < NARROW));
+    observer.observe(target);
+    return () => observer.disconnect();
+  });
+  const mode = () => ((props.mode ?? "compact") === "full" && !(props.fit && narrow()) ? "full" : "compact");
   // Each choice is the app's when it passes the prop, else the figure's own while it is on screen.
   const [metric, setMetric] = createSignal<string | undefined>(undefined);
   const [order, setOrder] = createSignal<Order>("best_first");
@@ -224,11 +246,12 @@ export function ViewFigure(props: ViewFigureProps) {
     openLarger: mode() === "compact" ? () => (props.onOpenLarger ? props.onOpenLarger(props.view) : setLarge(true)) : undefined,
   }));
   return (
-    <div class="dt-figure">
+    <div class="dt-figure" ref={(element: HTMLDivElement) => (root = element)}>
       <Chart view={props.view} ctx={ctx()} />
       <Show when={mode() === "compact" && !props.onOpenLarger}>
         <LargerDialog open={large()} title={props.view.title} onClose={() => setLarge(false)}>
-          <ViewFigure
+          <Figure
+            fit={false}
             view={props.view}
             mode="full"
             onPick={props.onPick}
