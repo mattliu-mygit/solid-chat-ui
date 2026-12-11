@@ -40,6 +40,30 @@ const markOverflows = (page) =>
     }),
   );
 
+/**
+ * How far the page grows past its content when text drawn only for screen readers sits in a host's
+ * scroller with no positioned ancestor, as in a side panel: a clone of a compact view (its picker
+ * labels) and each visually hidden class, below a spacer taller than the page. A hidden element laid
+ * out where it would sit in the flow escapes the scroller and makes the whole page scroll.
+ */
+const hiddenTextEscapes = (page) =>
+  page.evaluate(() => {
+    const root = document.documentElement;
+    const before = root.scrollHeight;
+    const scroller = document.createElement("div");
+    scroller.style.cssText = "block-size: 100px; overflow: auto";
+    const spacer = document.createElement("div");
+    spacer.style.blockSize = `${before + 1000}px`;
+    const view = document.querySelector('.dt-view[data-mode="compact"]:has(.dt-sr-only)')?.cloneNode(true);
+    const spans = ["sc-visually-hidden", "pt-visually-hidden"].map((name) => Object.assign(document.createElement("span"), { className: name, textContent: name }));
+    scroller.append(spacer, ...(view ? [view] : []), ...spans);
+    document.body.prepend(scroller);
+    const grew = root.scrollHeight - before - 100;
+    const unstyled = [...scroller.querySelectorAll(".dt-sr-only, .sc-visually-hidden, .pt-visually-hidden")].filter((el) => getComputedStyle(el).position !== "absolute").length;
+    scroller.remove();
+    return { grew, view: Boolean(view), unstyled };
+  });
+
 for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   // Chromium through the installed Google Chrome, so the check needs no browser download.
   const browser = await engine.launch(name === "chromium" ? { channel: "chrome" } : {});
@@ -277,6 +301,9 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if (compactViolations.length) fail(`${name} viz compact axe: ${compactViolations.join("; ")}`);
   const compactOverflows = await markOverflows(page);
   if (compactOverflows.length) fail(`${name} viz compact: marks reach past the plot into the label or value column: ${compactOverflows.slice(0, 8).join("; ")}`);
+  const escapes = await hiddenTextEscapes(page);
+  if (!escapes.view || escapes.unstyled) fail(`${name} viz compact: the hidden-text check found no compact view or an unstyled hidden class`);
+  else if (escapes.grew > 1) fail(`${name} viz compact: text hidden for screen readers in a scroller made the page ${escapes.grew}px taller`);
   if ((await steps.getByRole("button", { name: /^Rank / }).count()) !== 5 || !(await steps.getByText("And 15 more; Maximize shows every one.").isVisible())) fail(`${name} viz: the compact leaderboard didn't show its first 5 rows and say how many more`);
   const maximize = steps.getByRole("button", { name: "Maximize" });
   await maximize.focus();

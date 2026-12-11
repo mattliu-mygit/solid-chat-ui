@@ -124,7 +124,11 @@
 
 /* Read by screen readers, not drawn: a compact view's picker labels. */
 .dt-sr-only {
+  /* At its containing block's corner, not where it would sit in the flow: drawn there, inside a
+     host's scroller with no positioned ancestor, it escapes the scroller and makes the page scroll. */
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   inline-size: 1px;
   block-size: 1px;
   overflow: hidden;

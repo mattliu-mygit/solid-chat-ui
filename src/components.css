@@ -535,7 +535,11 @@
 
 /* Text that only assistive technology reads, such as the palette's title. */
 .pt-visually-hidden {
+  /* At its containing block's corner, not where it would sit in the flow: drawn there, inside a
+     host's scroller with no positioned ancestor, it escapes the scroller and makes the page scroll. */
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   inline-size: 1px;
   block-size: 1px;
   overflow: hidden;
