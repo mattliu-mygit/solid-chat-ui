@@ -52,6 +52,19 @@ describe("Thread", () => {
     expect(changes).toEqual([false, true]);
   });
 
+  it("keeps following when the content grows under a scroll that didn't move up", () => {
+    render(() => <Thread label="Conversation"><p>Hi</p></Thread>);
+    const box = screen.getByRole("log");
+    size(box, 500, 100);
+    box.scrollTop = 400;
+    fireEvent.scroll(box);
+    size(box, 800, 100);
+    box.scrollTop = 450;
+    fireEvent.scroll(box);
+    flush();
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+
   it("follows again when the reader reaches the end, and a larger window that clamps the position counts as the end", () => {
     render(() => <Thread label="Conversation" jumpLabel="Back to the end"><p>Hi</p></Thread>);
     const box = screen.getByRole("log");

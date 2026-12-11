@@ -82,6 +82,19 @@ describe("Queue", () => {
     expect(screen.getByRole("button", { name: "Does anything read it before init?" })).toBeInTheDocument();
   });
 
+  it("keeps an emptied editor open on ⌘↵ instead of saving nothing", () => {
+    const { calls } = setup();
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Edit" }));
+    flush();
+    const editor = screen.getByRole("textbox", { name: "Queued message" });
+    fireEvent.input(editor, { target: { value: "   " } });
+    flush();
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true });
+    flush();
+    expect(calls.save).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Queued message" })).toBe(editor);
+  });
+
   it("leaves Esc and ⌘↵ to an IME while it composes", () => {
     const { calls } = setup();
     fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Edit" }));

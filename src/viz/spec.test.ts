@@ -56,6 +56,7 @@ describe("validateView", () => {
     expect(codes({ ...base, title: "x".repeat(201) })).toEqual(["too_long /title"]);
     expect(codes({ ...base, data: { rows: [base.data.rows[0], base.data.rows[0]] } })).toEqual(["duplicate_id /data/rows/1/id"]);
     expect(codes({ ...base, data: { rows: [{ id: "a", label: "A", value: 1, lo: 2, hi: 0 }] } })).toEqual(["bad_range /data/rows/0"]);
+    expect(codes({ ...base, metric: { label: "cost", scale: "log", min: 0 } })).toEqual(["bad_value /metric/min"]);
   });
 
   it("checks lengths, rungs, points, and times against each other", () => {

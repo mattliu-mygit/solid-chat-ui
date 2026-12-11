@@ -466,6 +466,7 @@ describe("ViewFigure compact", () => {
   });
 
   it("draws a full figure compact while it is narrower than 560 pixels", async () => {
+    let figureWidth = 420;
     const original = globalThis.ResizeObserver;
     const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
     globalThis.ResizeObserver = class {
@@ -476,8 +477,14 @@ describe("ViewFigure compact", () => {
       unobserve() {}
       disconnect() {}
     } as unknown as typeof ResizeObserver;
-    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => 420 });
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: () => figureWidth });
     try {
+      // A figure in a hidden tab measures 0 wide and keeps drawing full.
+      figureWidth = 0;
+      render(() => <ViewFigure view={intervals} mode="full" />);
+      flush();
+      expect(figure(intervals.title)).toHaveAttribute("data-mode", "full");
+      figureWidth = 420;
       render(() => <ViewFigure view={ranking} mode="full" />);
       flush();
       const box = figure(ranking.title);

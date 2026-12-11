@@ -44,4 +44,20 @@ describe("CopyButton", () => {
     expect(screen.queryByText("Copied")).not.toBeInTheDocument();
     expect(writeText).toHaveBeenCalledWith("old text");
   });
+
+  it("keeps the newer copy's result when an earlier copy finishes after it", async () => {
+    const finishes: ((ok: boolean) => void)[] = [];
+    const writeText = vi.fn(() => new Promise<void>((resolve, reject) => finishes.push((ok) => (ok ? resolve() : reject(new Error("denied"))))));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(() => <CopyButton content="text" />);
+    const button = screen.getByRole("button", { name: "Copy" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    finishes[1](true);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied"));
+    finishes[0](false);
+    await new Promise((resolve) => setTimeout(resolve));
+    flush();
+    expect(screen.getByRole("status")).toHaveTextContent("Copied");
+  });
 });
