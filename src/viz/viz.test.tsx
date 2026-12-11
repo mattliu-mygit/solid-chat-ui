@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/dom";
 import { flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "../../gallery/viz-fixtures";
+import { scaleAxis } from "./common";
 import { distMode } from "./Dist";
 import { Markdown } from "../Markdown";
 import { axeViolations, render } from "../test/render";
@@ -238,6 +239,53 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     expect(box).toHaveTextContent("cost per item (USD), log scale");
     expect(box).toHaveTextContent("Better is toward the top left");
     expect(box.querySelectorAll(".dt-connect")).toHaveLength(5);
+  });
+
+  it("colors a matrix around its median and writes numbers only for the picked member", async () => {
+    render(() => <ViewFigure view={{ ...agreement, metric: { label: "weighted kappa" }, data: { ...agreement.data, scale: "data", numbers: "select" } }} />);
+    const box = figure(agreement.title);
+    // The lower triangle holds 15 values; their median is 0.7 (0.69 and 0.71 in the middle).
+    expect(box).toHaveTextContent("Orange: below the median pair (0.7), down to 0.58.");
+    expect(box).toHaveTextContent("Blue: above it, up to 0.84.");
+    const cells = [...box.querySelectorAll(".dt-heat-cell")];
+    expect(cells.every((cell) => cell.textContent === "")).toBe(true);
+    expect(within(box).getByRole("columnheader", { name: "claude-opus-4-8-medium" })).toHaveTextContent("1");
+    // gpt-5.6-sol is the 4th member: its row (3 cells) and its column (2 cells) write their numbers.
+    click(within(box).getByRole("button", { name: "gpt-5.6-sol: all values" }));
+    expect(cells.filter((cell) => cell.textContent !== "").map((cell) => cell.textContent)).toEqual([".71", ".74", ".73", ".77", ".68"]);
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  it("draws a scatter's ranges and group lines only for the picked point", () => {
+    const quiet = { ...frontier, data: { ...frontier.data, intervals: "selected" as const, connect: "selected" as const } };
+    render(() => <ViewFigure view={quiet} />);
+    const box = figure(frontier.title);
+    expect(box.querySelectorAll(".dt-range")).toHaveLength(0);
+    expect(box.querySelectorAll(".dt-connect")).toHaveLength(0);
+    click(within(box).getByRole("button", { name: /swe-2 medium$/ }));
+    expect(box.querySelectorAll(".dt-range")).toHaveLength(1);
+    expect(box.querySelectorAll(".dt-connect")).toHaveLength(1);
+  });
+
+  it("doesn't join points with no group", () => {
+    const loose = { ...frontier, title: "Loose points", data: { ...frontier.data, connect: "group" as const, points: frontier.data.points.map(({ group: _, ...point }) => point) } };
+    render(() => <ViewFigure view={loose} />);
+    expect(figure("Loose points").querySelectorAll(".dt-connect")).toHaveLength(0);
+  });
+
+  it("writes a ranking's extra values as columns with show_extra row", () => {
+    const rows = ranking.data.rows.slice(0, 2).map((row, i) => ({ ...row, extra: { "seconds per item": [3.2, 6.7][i] } }));
+    render(() => <ViewFigure view={{ ...ranking, data: { rows, show_extra: "row" } }} />);
+    const box = figure(ranking.title);
+    expect(box.querySelector(".dt-extra-head")).toHaveTextContent("seconds per item");
+    expect([...box.querySelectorAll(".dt-extra")].map((cell) => cell.textContent)).toEqual(["3.2", "6.7"]);
+    expect(within(box).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/, seconds per item 3\.2$/);
+  });
+
+  it("ends a log axis at the 1, 2, or 5 just outside the values", () => {
+    expect(scaleAxis([1.5, 20.3], { scale: "log" })).toEqual({ min: 1, max: 50, ticks: [1, 2, 5, 10, 20, 50], log: true });
+    expect(scaleAxis([0.0012, 0.052], { scale: "log" })).toMatchObject({ min: 0.001, max: 0.1 });
+    expect(scaleAxis([3, 30], { scale: "log", min: 1 })).toMatchObject({ min: 1, max: 50 });
   });
 
   it("chooses a dist mode by the data unless told", () => {

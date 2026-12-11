@@ -337,12 +337,12 @@ resampling the 5 items". Rows, lines, and cells may carry a `tone` (`good`, `bad
 
 | Kind | Draws | `data` |
 | --- | --- | --- |
-| `ranking` | a leaderboard, best first by `metric.better`, with ranks and optional ranges; the reader turns it worst first | `rows: [{ id, label, value, lo?, hi?, n?, count?, rank_range?, group?, facet?, extra? }]`, `facet_label?` |
+| `ranking` | a leaderboard, best first by `metric.better`, with ranks and optional ranges; the reader turns it worst first | `rows: [{ id, label, value, lo?, hi?, n?, count?, rank_range?, group?, facet?, extra? }]`, `facet_label?`, `show_extra?: "details" \| "row"` |
 | `intervals` | each row's value and 95% range, in the given order, against a dashed reference | `reference?: { value, label }`, `rows` as ranking |
 | `ladder` | one line per member across rungs in their known order (shown above the chart); lower rungs scored above higher ones are "out of order" | `order` (best first; a nested array is a tie), `members: [{ id, label, values, value?, by_metric?, items? }]`, `value_label?` |
-| `heatmap` | rows × columns, each number on a stronger color for higher (or better) values; `mode: "matrix"` for a symmetric matrix | `rows`, `columns`, `cells` (one array per row; `null` is not measured; a cell may be `{ value, tone?, words?, n?, extra? }`), `row_label?`, `column_label?`, `mode?` |
+| `heatmap` | rows × columns, each number on a stronger color for higher (or better) values; `mode: "matrix"` for a symmetric matrix | `rows`, `columns`, `cells` (one array per row; `null` is not measured; a cell may be `{ value, tone?, words?, n?, extra? }`), `row_label?`, `column_label?`, `mode?`, `scale?: "metric" \| "data"`, `numbers?: "all" \| "select" \| "none"` |
 | `series` | lines over an `index`, `number`, or `time` x, with optional ranges and a dashed best so far | `x: { label, kind? }`, `lines: [{ id, label, points: [[x, y] or [x, y, lo, hi]] }]`, `derive?: "best_so_far"` |
-| `scatter` | points, identical ones merged and counted, with an optional agreement diagonal, Pareto frontier, log axes, and lines joining a group's points | `x`, `y` (`{ label, unit?, min?, max?, scale?, better? }`), `points: [{ id, x, y, label?, group?, count?, x_lo?, x_hi?, y_lo?, y_hi?, facet? }]`, `diagonal?`, `frontier?`, `labels?`, `connect?: "group"` |
+| `scatter` | points, identical ones merged and counted, with an optional agreement diagonal, Pareto frontier, log axes, and lines joining a group's points | `x`, `y` (`{ label, unit?, min?, max?, scale?, better? }`), `points: [{ id, x, y, label?, group?, count?, x_lo?, x_hi?, y_lo?, y_hi?, facet? }]`, `diagonal?`, `frontier?`, `labels?`, `connect?: "group" \| "selected"`, `intervals?: "all" \| "selected" \| "none"` |
 | `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
 | `dist` | each row's raw values: dots, counts of discrete scores, a box, or a raincloud | `rows: [{ id, label, values, facet? }]`, `mode?`, `levels?`, `facet_label?` |
 | `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns`, `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
@@ -396,12 +396,28 @@ is one list for the whole figure, so it shows in every facet and in every view o
   `metric.min` and `metric.max` required so the colors keep one range. Only the lower triangle
   draws; the diagonal and the last column are blank, and the arrow keys stay below the diagonal. A
   cell's details add its `n` and `extra` values (such as exact agreement beside kappa).
+- **`heatmap` `scale: "data"`** colors cells around the drawn cells' median instead of from
+  `metric.min` to `metric.max`: lower cells toward `--dt-warn` (orange), higher toward `--dt-heat`
+  (blue), each side to its own extreme, with a key under the table giving the median and both
+  extremes. Use it when the values sit in a narrow band, such as agreement from 0.84 to 1.0, where
+  the fixed scale draws every cell the same; a matrix with it needs no `min` and `max`.
+  **`numbers: "select"`** writes numbers only in the picked row (in a matrix, the picked member's
+  row and column) and draws small square cells under numbered columns, every row shown, so 20
+  columns fit a panel; **`"none"`** writes none. Either way the details and the table give every
+  value.
 - **`scatter`** `frontier: true` needs `x.better` and `y.better`: a step line joins the points no
   other point beats on both axes, the others draw lighter, and each point's name says "on the
   frontier" or "beaten on both axes". `labels`: `auto` (frontier points with the frontier, else
   every point up to 12), `all`, `frontier`, `none`; highlighted points are always named.
-  `connect: "group"` joins each group's points in the order given. `scale: "log"` axes need values
-  above 0 and say "log scale". A corner note says which way is better.
+  `connect: "group"` joins each named group's points in the order given (points with no group are
+  never joined); `"selected"` joins only the picked point's group. `intervals`: `all` (default)
+  draws every point's ranges, `selected` only the picked point's, `none` none; the details and the
+  table always give them. `scale: "log"` axes need values above 0, say "log scale", and end at the
+  1, 2, or 5 × 10ⁿ just outside the values (1.5 to 20 s runs from 1 to 50). A corner note says
+  which way is better.
+- **`ranking`** and **`intervals`** `show_extra: "row"` draw each row's `extra` values as columns
+  after the value, such as the time per item beside quality; by default they show only in the
+  details and the table.
 
 Where the build differs from the sketches in [viz-research.md](viz-research.md): the app
 passes rank ranges as `rank_range: [best, worst]` per value (the library has no `ranks: "spread"`

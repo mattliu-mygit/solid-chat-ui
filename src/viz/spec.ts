@@ -113,6 +113,8 @@ interface RowsData {
   rows: ValueRow[];
   /** What the facets are, such as "family". */
   facet_label?: string;
+  /** Where rows' `extra` values show: "details" (default: the details and the table) or "row" (also as columns beside the value, such as time per item). */
+  show_extra?: "details" | "row";
 }
 
 export type RankingView = Envelope<"ranking", RowsData>;
@@ -172,6 +174,19 @@ export type HeatmapView = Envelope<
     mode?: "grid" | "matrix";
     /** The same as mode "matrix". */
     symmetric?: boolean;
+    /**
+     * How cells are colored. "metric" (default): from metric.min to metric.max (required in a
+     * matrix), else the cells' own range. "data": around the cells' median, lower cells toward one
+     * color and higher toward another, each side to its own extreme, so a narrow spread such as
+     * 0.92 to 1.0 shows which pairs stand out; the legend gives the median and the extremes.
+     */
+    scale?: "metric" | "data";
+    /**
+     * Which cells write their number. "all" (default); "select": only the picked row's (in a
+     * matrix, the picked member's row and column), with small square cells and numbered columns
+     * so many columns fit; "none": small cells and no numbers, which the details still give.
+     */
+    numbers?: "all" | "select" | "none";
     rows: string[];
     columns: string[];
     /** One array per row, one cell per column; null is "not measured". */
@@ -239,8 +254,10 @@ export type ScatterView = Envelope<
     frontier?: boolean;
     /** Which points get a name: auto (frontier points with the frontier, else all up to 12 points), all, frontier, none. Highlighted points always do. */
     labels?: "auto" | "all" | "frontier" | "none";
-    /** "group" joins each group's points with a line, in the order the points are given. */
-    connect?: "group";
+    /** "group" joins each group's points with a line, in the order the points are given; "selected" joins only the picked point's group. */
+    connect?: "group" | "selected";
+    /** Which points draw their ranges (x_lo … y_hi): "all" (default), "selected" (the picked point's only), or "none". The table and details always give them. */
+    intervals?: "all" | "selected" | "none";
     facet_label?: string;
   }
 >;
@@ -529,8 +546,8 @@ const envelope = (data: Check, top: boolean) =>
 
 /** Each kind's data; `multi` is whether the view has `metrics`, which makes rows give "by_metric". */
 const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> = {
-  ranking: (multi) => obj({ rows: arr(valueRow(multi)), "facet_label?": str() }),
-  intervals: (multi) => obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow(multi)), "facet_label?": str() }),
+  ranking: (multi) => obj({ rows: arr(valueRow(multi)), "facet_label?": str(), "show_extra?": oneOf(["details", "row"]) }),
+  intervals: (multi) => obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow(multi)), "facet_label?": str(), "show_extra?": oneOf(["details", "row"]) }),
   ladder: (multi) =>
     obj({
       order: arr((value, path, problems) => (Array.isArray(value) ? arr(str())(value, path, problems) : str()(value, path, problems))),
@@ -539,7 +556,7 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       ),
       "value_label?": str(),
     }),
-  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select", "none"]), rows: arr(str()), columns: arr(str()), cells: arr(arr(heatCell)) }),
   series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: str(), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
   scatter: () =>
     obj({
@@ -549,7 +566,8 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       "diagonal?": oneOf([true, false]),
       "frontier?": oneOf([true, false]),
       "labels?": oneOf(["auto", "all", "frontier", "none"]),
-      "connect?": oneOf(["group"]),
+      "connect?": oneOf(["group", "selected"]),
+      "intervals?": oneOf(["all", "selected", "none"]),
       "facet_label?": str(),
     }),
   table: () => obj({ columns: arr(obj({ label: str(), "unit?": str(), "decimals?": decimals })), rows: arr(arr(tableCell)) }),
@@ -687,7 +705,7 @@ function checkMeaning(view: View, path: string, problems: Problem[], parent?: Me
           for (let i = 0; i < rows.length; i++)
             for (let j = 0; j < i; j++) if (valueAt(i, j) !== valueAt(j, i)) push("bad_value", `${path}/data/cells/${i}/${j}`, `A matrix is symmetric: ${rows[i]} × ${rows[j]} differs from ${rows[j]} × ${rows[i]}.`);
         }
-        if (view.metric?.min === undefined || view.metric.max === undefined) push("missing", `${path}/metric`, 'A matrix needs "metric" with "min" and "max", so its colors keep one range.');
+        if (view.data.scale !== "data" && (view.metric?.min === undefined || view.metric.max === undefined)) push("missing", `${path}/metric`, 'A matrix needs "metric" with "min" and "max", so its colors keep one range, or "scale": "data".');
       }
       break;
     }

@@ -86,3 +86,47 @@ body {
   margin: 0;
   color: var(--sc-text-muted);
 }
+
+/* The viz-variants dev switcher: a small tab at the bottom right that opens on click. */
+.g-switcher {
+  position: fixed;
+  inset-block-end: 12px;
+  inset-inline-end: 12px;
+  z-index: 10;
+  display: grid;
+  justify-items: end;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.g-switcher-tab {
+  padding: 2px 8px;
+  border: 1px solid #8a8f98;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  font: inherit;
+}
+
+.g-switcher-panel {
+  display: grid;
+  gap: 8px;
+  max-inline-size: 420px;
+  padding: 10px 12px;
+  border: 1px solid #8a8f98;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+}
+
+.g-switcher-panel fieldset {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.g-switcher-panel legend {
+  font-weight: 600;
+}

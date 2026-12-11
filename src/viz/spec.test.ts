@@ -115,6 +115,9 @@ describe("validateView", () => {
     expect(codes({ ...agreement, data: { ...agreement.data, cells: agreement.data.cells.map((row, i) => row.map((cell, j) => (i === 1 && j === 0 ? 0.1 : cell))) } })).toEqual(["bad_value /data/cells/1/0"]);
     expect(codes({ ...agreement, data: { ...agreement.data, columns: [...agreement.data.columns].reverse() } })).toEqual(["bad_shape /data/columns"]);
     expect(codes({ ...agreement, metric: { label: "kappa" } })).toEqual(["missing /metric"]);
+    expect(codes({ ...agreement, metric: { label: "kappa" }, data: { ...agreement.data, scale: "data" } })).toEqual([]);
+    expect(codes({ ...agreement, data: { ...agreement.data, numbers: "some" } })).toEqual(["bad_value /data/numbers"]);
+    expect(codes({ ...frontier, data: { ...frontier.data, intervals: "picked" } })).toEqual(["bad_value /data/intervals"]);
     expect(codes({ ...agreement, data: { ...agreement.data, mode: undefined, symmetric: true } })).toEqual([]);
   });
 });

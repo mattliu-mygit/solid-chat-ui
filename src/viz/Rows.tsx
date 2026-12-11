@@ -69,6 +69,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
   const placeWord = (entry: Entry) => (ranking() ? (entry.rank === null && !cell(entry.row).rank_range ? "Unranked" : `Rank ${rankText(entry.rank, cell(entry.row).rank_range)}`) : `${entry.rank}`);
   const words = (row: ValueRow) => {
     const c = cell(row);
+    const extras = rowExtras().map((key) => `${key} ${extraText(row, key)}`);
     const label = metric() ? ` ${metric()!.label}` : "";
     const parts = [c.value === null ? `not measured${label}` : `${withUnit(c.value, metric())}${label}${c.count ? ` (${c.count})` : ""}`];
     if (c.lo !== undefined && c.hi !== undefined) parts.push(`range ${formatNumber(c.lo, decimals())} to ${formatNumber(c.hi, decimals())}`);
@@ -77,8 +78,15 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
     if (row.facet) parts.push(`${props.view.data.facet_label ?? "facet"} ${row.facet}`);
     const tone = toneWord(c.tone, c.words);
     if (tone) parts.push(tone);
-    return parts.join(", ");
+    return [...parts, ...extras].join(", ");
   };
+  /** With show_extra "row": the extra values' names, each a column beside the value. */
+  const rowExtras = createMemo(() => (props.view.data.show_extra === "row" ? [...new Set(props.view.data.rows.flatMap((row) => Object.keys(row.extra ?? {})))] : []));
+  const extraText = (row: ValueRow, key: string) => {
+    const value = row.extra?.[key];
+    return typeof value === "string" ? value : formatNumber(value);
+  };
+  const gridStyle = () => (rowExtras().length ? { "--dt-extras": String(rowExtras().length) } : undefined);
   const on = (row: ValueRow) => props.ctx.choice.highlight().includes(row.id);
   const anyOn = () => props.view.data.rows.some(on);
   const toggle = (row: ValueRow) => props.ctx.choice.setHighlight(on(row) ? [] : [row.id]);
@@ -162,7 +170,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                 {placeWord(found())}. {found().row.label}
               </strong>
               : {words(found().row)}
-              <For each={Object.entries(found().row.extra ?? {})}>{([key, value]) => <>, {key} {typeof value === "string" ? value : formatNumber(value)}</>}</For>
+              <For each={rowExtras().length ? [] : Object.entries(found().row.extra ?? {})}>{([key, value]) => <>, {key} {typeof value === "string" ? value : formatNumber(value)}</>}</For>
               .<PickButton target={found().row.ref} ctx={props.ctx} />
             </p>
           )}
@@ -170,19 +178,23 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
       }
     >
       <div class="dt-rows">
-        <div class="dt-rowgrid dt-rows-axis" aria-hidden="true">
+        <div class={{ "dt-rowgrid": true, "dt-rows-axis": true, "dt-rowgrid-extra": rowExtras().length > 0 }} style={gridStyle()} aria-hidden="true">
           <span />
           <span />
           <svg class="dt-track" overflow="visible">
             <For each={axis().ticks}>
               {(tick, index) => (
-                <text x={x(tick)} y="70%" text-anchor={index() === 0 ? "start" : index() === axis().ticks.length - 1 ? "end" : "middle"}>
-                  {formatNumber(tick)}
-                </text>
+                // Past 5 ticks, every other one is labeled, so labels don't run together on a narrow track.
+                <Show when={axis().ticks.length <= 5 || index() % 2 === 0}>
+                  <text x={x(tick)} y="70%" text-anchor={index() === 0 ? "start" : index() === axis().ticks.length - 1 ? "end" : "middle"}>
+                    {formatNumber(tick)}
+                  </text>
+                </Show>
               )}
             </For>
           </svg>
           <span />
+          <For each={rowExtras()}>{(key) => <span class="dt-extra-head">{key}</span>}</For>
         </div>
         <For each={facets()}>
           {(facet) => (
@@ -196,7 +208,8 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                       <li>
                         <button
                           type="button"
-                          class="dt-rowgrid dt-row"
+                          class={{ "dt-rowgrid": true, "dt-row": true, "dt-rowgrid-extra": rowExtras().length > 0 }}
+                          style={gridStyle()}
                           aria-pressed={on(entry.row) ? "true" : "false"}
                           aria-label={`${placeWord(entry)}. ${entry.row.label}: ${words(entry.row)}`}
                           onClick={() => toggle(entry.row)}
@@ -220,6 +233,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                             </Show>{" "}
                             <ToneWord tone={toned(c()).tone} words={toned(c()).words} />
                           </span>
+                          <For each={rowExtras()}>{(key) => <span class="dt-extra">{extraText(entry.row, key)}</span>}</For>
                         </button>
                       </li>
                     );

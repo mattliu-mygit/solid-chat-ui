@@ -294,6 +294,23 @@
   gap: var(--sc-space-2);
 }
 
+/* show_extra "row": each extra value a column after the value. */
+.dt-rowgrid-extra {
+  grid-template-columns: 3rem minmax(6rem, 14rem) minmax(8rem, 1fr) minmax(4rem, 10rem) repeat(var(--dt-extras, 1), minmax(4.5rem, 7rem));
+}
+
+.dt-extra,
+.dt-extra-head {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.dt-extra-head {
+  align-self: end;
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-xs);
+}
+
 .dt-rows-list {
   margin: 0;
   padding: 0;
@@ -660,6 +677,55 @@
 .dt-heat-row[aria-pressed="true"],
 .dt-heat-cell[aria-pressed="true"] {
   box-shadow: inset 0 0 0 2px var(--sc-text);
+}
+
+/* Small square cells under numbered columns (numbers "select" or "none"), so 20 columns fit. */
+.dt-heat-compact .dt-heat-cell {
+  min-inline-size: 0;
+  inline-size: 1.35rem;
+  min-block-size: 22px;
+  padding: 0;
+  font-size: 10px;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-heat-compact .dt-heat-row {
+  min-block-size: 22px;
+  padding-block: 0;
+  font-weight: inherit;
+}
+
+.dt-heat-compact tbody th {
+  font-weight: inherit;
+}
+
+.dt-heat-compact thead th.dt-heat-number {
+  padding: 2px 0;
+  font-size: var(--sc-size-xs);
+  color: var(--sc-text-muted);
+  font-weight: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-heat-index {
+  display: inline-block;
+  min-inline-size: 1.6em;
+  color: var(--sc-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The picked row's shade is darker than the muted color allows. */
+.dt-heat tr[data-picked] .dt-heat-index {
+  color: inherit;
+}
+
+.dt-heat-swatch {
+  display: inline-block;
+  inline-size: 0.8em;
+  block-size: 0.8em;
+  vertical-align: -0.05em;
+  border: var(--sc-border-width) solid var(--sc-border);
 }
 
 /* A tone word on a shaded cell keeps the text color, with its tone as a square before it. */

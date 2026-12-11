@@ -36,15 +36,25 @@ export interface ScaleAxis {
   log: boolean;
 }
 
+/** The 1, 2, or 5 × 10ⁿ at or below value (down), or at or above it (up). */
+function niceLog(value: number, up: boolean): number {
+  const power = 10 ** Math.floor(Math.log10(value));
+  const steps = up ? [1, 2, 5, 10] : [10, 5, 2, 1];
+  const unit = value / power;
+  const found = steps.find((step) => (up ? step >= unit * (1 - 1e-9) : step <= unit * (1 + 1e-9))) ?? 1;
+  return Number((found * power).toPrecision(6));
+}
+
 /**
- * A linear axis as axisFor, or a log axis for `scale: "log"`: ends at whole powers of ten (or the
- * fixed min and max), ticks at each power and, over fewer than three powers, at 2 and 5 times each.
+ * A linear axis as axisFor, or a log axis for `scale: "log"`: ends at the 1, 2, or 5 × 10ⁿ just
+ * outside the values (or the fixed min and max), so times from 1.5 to 20 s run from 1 to 50, not
+ * 1 to 100; ticks at each power and, over fewer than three powers, at 2 and 5 times each.
  */
 export function scaleAxis(values: readonly number[], fixed: { min?: number; max?: number; scale?: "linear" | "log" } = {}, count = 5): ScaleAxis {
   if (fixed.scale !== "log") return { ...axisFor(values, fixed, count), log: false };
   const positive = values.filter((v) => Number.isFinite(v) && v > 0);
-  let min = fixed.min ?? 10 ** Math.floor(Math.log10(Math.min(...positive)));
-  let max = fixed.max ?? 10 ** Math.ceil(Math.log10(Math.max(...positive)));
+  let min = fixed.min ?? niceLog(Math.min(...positive), false);
+  let max = fixed.max ?? niceLog(Math.max(...positive), true);
   if (!Number.isFinite(min) || !Number.isFinite(max) || min <= 0) [min, max] = [1, 10];
   if (min >= max) max = min * 10;
   const decades = Math.log10(max / min);

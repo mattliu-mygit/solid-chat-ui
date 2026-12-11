@@ -29,7 +29,7 @@ word shown beside the mark, such as "beats base"). You never pick colors.
 
 ## Kinds
 
-**ranking**: a leaderboard, sorted best first by \`metric.better\`. Optional \`lo\`/\`hi\` range, \`n\`, \`group\`, \`extra\` (up to 3 secondary values).
+**ranking**: a leaderboard, sorted best first by \`metric.better\`. Optional \`lo\`/\`hi\` range, \`n\`, \`group\`, \`extra\` (up to 3 secondary values). \`"show_extra": "row"\` draws the extra values as columns beside each row's value, such as time per item beside quality.
 
 \`\`\`json
 { "ditto_view": 2, "kind": "ranking", "title": "Judges by rung pairs ordered right", "summary": "swe-2-medium orders the most pairs right.", "metric": { "label": "pairs in order", "better": "higher", "min": 0, "max": 1 }, "data": { "rows": [ { "id": "swe2", "label": "swe-2-medium", "value": 0.91, "n": 45 }, { "id": "opus48", "label": "claude-opus-4-8-medium", "value": 0.8, "n": 45, "tone": "warn", "words": "7 ties" } ] } }
@@ -61,7 +61,7 @@ Rows of ranking, intervals, scatter points, and dist rows may have a \`facet\` (
 { "ditto_view": 2, "kind": "heatmap", "title": "Closeness per judge and rung", "summary": "All judges agree at the ends.", "data": { "row_label": "Judge", "column_label": "Rung", "rows": ["opus-4-8", "swe-2"], "columns": ["partial", "plausible"], "cells": [[3.8, 1.6], [2.6, null]] } }
 \`\`\`
 
-\`"mode": "matrix"\` draws a symmetric matrix, such as agreement between judges: rows and columns the same list, cells symmetric, the lower triangle only, colors from \`metric.min\` to \`metric.max\` (both required). A cell object may add \`n\` and \`extra\` (up to 3 values, such as exact agreement).
+\`"mode": "matrix"\` draws a symmetric matrix, such as agreement between judges: rows and columns the same list, cells symmetric, the lower triangle only, colors from \`metric.min\` to \`metric.max\` (both required). A cell object may add \`n\` and \`extra\` (up to 3 values, such as exact agreement). When the values sit in a narrow band (such as 0.84 to 1.0), add \`"scale": "data"\` to color around their median instead (then \`min\` and \`max\` aren't needed). Past about 8 columns, add \`"numbers": "select"\`: small numbered cells that write numbers only for the row the reader picks.
 
 \`\`\`json
 { "ditto_view": 2, "kind": "heatmap", "title": "Agreement between judges", "summary": "The Claude judges agree most.", "metric": { "label": "weighted kappa", "min": 0, "max": 1 }, "data": { "mode": "matrix", "rows": ["opus-4-8", "sonnet-5-5", "swe-2"], "columns": ["opus-4-8", "sonnet-5-5", "swe-2"], "cells": [[null, 0.71, 0.58], [0.71, null, { "value": 0.63, "n": 25, "extra": { "exact agreement": 0.72 } }], [0.58, { "value": 0.63, "n": 25, "extra": { "exact agreement": 0.72 } }, null]] } }
@@ -79,7 +79,7 @@ Rows of ranking, intervals, scatter points, and dist rows may have a \`facet\` (
 { "ditto_view": 2, "kind": "scatter", "title": "Judge 1 vs judge 2", "summary": "They agree on most answers.", "data": { "x": { "label": "judge 1", "min": 1, "max": 5 }, "y": { "label": "judge 2", "min": 1, "max": 5 }, "diagonal": true, "points": [ { "id": "a1", "x": 4, "y": 4 }, { "id": "a2", "x": 2, "y": 3 } ] } }
 \`\`\`
 
-Axes may have \`"unit"\`, \`"scale": "log"\` (values above 0), and \`"better": "higher" | "lower"\`. \`"frontier": true\` (needs \`better\` on both axes) draws the Pareto frontier, the points no other point beats on both. \`"labels"\`: \`auto\`, \`all\`, \`frontier\`, \`none\`. \`"connect": "group"\` joins each group's points in the order you give them, such as one model's thinking levels low to high. Points may have \`x_lo\`, \`x_hi\`, \`y_lo\`, \`y_hi\`.
+Axes may have \`"unit"\`, \`"scale": "log"\` (values above 0), and \`"better": "higher" | "lower"\`. \`"frontier": true\` (needs \`better\` on both axes) draws the Pareto frontier, the points no other point beats on both. \`"labels"\`: \`auto\`, \`all\`, \`frontier\`, \`none\`. \`"connect": "group"\` joins each group's points in the order you give them, such as one model's thinking levels low to high; \`"selected"\` joins only the picked point's group, for more than about 4 groups. Points may have \`x_lo\`, \`x_hi\`, \`y_lo\`, \`y_hi\`; \`"intervals": "selected"\` draws them only for the picked point (\`"all"\` by default, or \`"none"\`), for more than about 8 points.
 
 \`\`\`json
 { "ditto_view": 2, "kind": "scatter", "title": "Cost against quality", "summary": "swe-2 medium is on the frontier; more thinking doesn't help opus.", "data": { "x": { "label": "cost per item", "unit": "USD", "scale": "log", "better": "lower" }, "y": { "label": "rung pairs in order", "better": "higher" }, "frontier": true, "labels": "frontier", "connect": "group", "points": [ { "id": "opus-low", "label": "opus low", "group": "opus", "x": 0.021, "y": 0.76, "y_lo": 0.7, "y_hi": 0.82 }, { "id": "opus-high", "label": "opus high", "group": "opus", "x": 0.052, "y": 0.82 }, { "id": "swe2-med", "label": "swe-2 medium", "group": "swe-2", "x": 0.004, "y": 0.91 } ] } }

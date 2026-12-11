@@ -1,15 +1,18 @@
 import { render, type JSX } from "@solidjs/web";
-import { createSignal, For } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import "../src/styles.css";
 import "./gallery.css";
 import { Markdown } from "../src";
 import { validateView, ViewBlock, ViewFigure, type View } from "../src/viz";
+import { Study, studyOnly, Switcher } from "./study";
+import { VARIANTS } from "./study-fixtures";
 import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
 
 // The viz gallery: every view kind with the judge-ladder study's data, in a light and a dark theme,
 // an experiment drawn compact (as in chat) and full (as in a panel), and an agent's reply with
-// ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView.
-for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment]) {
+// ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView. At the top,
+// Golem's judge study in the variants the dev switcher picks (gallery/study.tsx).
+for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, ...Object.values(VARIANTS).flatMap((chart) => chart.variants.map(([, , view]) => view))]) {
   const result = validateView(view);
   if (!result.ok) throw new Error(`${view.title}: ${JSON.stringify(result.problems)}`);
 }
@@ -45,6 +48,8 @@ function Theme(props: { mode: "light" | "dark" }) {
   return (
     <div class="g-theme" data-theme={props.mode} role="group" aria-label={`${props.mode} theme`}>
       <h1>Ditto viz · {props.mode}</h1>
+      <Study />
+      <Show when={!studyOnly}>
       <For each={kinds}>
         {([kind, view]) => (
           <Section title={kind}>
@@ -67,6 +72,7 @@ function Theme(props: { mode: "light" | "dark" }) {
       <Section title="An agent's reply: ditto-view blocks through Markdown's fences">
         <Markdown content={REPLY} fences={{ "ditto-view": (fence) => <ViewBlock source={fence.code} streaming={!fence.closed} /> }} />
       </Section>
+      </Show>
     </div>
   );
 }
@@ -76,6 +82,7 @@ render(
     <main class="g-page g-viz">
       <Theme mode="light" />
       <Theme mode="dark" />
+      <Switcher />
     </main>
   ),
   document.getElementById("root")!,

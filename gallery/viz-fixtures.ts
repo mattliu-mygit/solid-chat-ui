@@ -4,11 +4,11 @@
 // other sixteen are invented around them.
 import type { BumpView, DistView, ExperimentView, HeatmapView, IntervalsView, LadderView, MetricDef, MetricValue, RankingView, ScatterView, SeriesView, TableView } from "../src/viz";
 
-const RUNGS = ["verbatim", "paraphrase", "partial", "plausible", "offtopic"] as const;
-const ITEMS = ["pr64911-r1", "pr64930-r2", "pr65002-r1", "pr65017-r3", "pr65120-r1"];
+export const RUNGS = ["verbatim", "paraphrase", "partial", "plausible", "offtopic"] as const;
+export const ITEMS = ["pr64911-r1", "pr64930-r2", "pr65002-r1", "pr65017-r3", "pr65120-r1"];
 
 /** Judge, share of rung pairs ordered right per item, and mean closeness per rung, verbatim first. */
-const JUDGES: [id: string, label: string, pairs: number, means: number[]][] = [
+export const JUDGES: [id: string, label: string, pairs: number, means: number[]][] = [
   ["j_swe2", "swe-2-medium", 0.91, [5.0, 5.0, 2.6, 2.2, 1.4]],
   ["j_gpt56", "gpt-5.6-sol", 0.89, [5.0, 5.0, 3.1, 1.4, 1.0]],
   ["j_swe2_high", "swe-2-high", 0.89, [5.0, 4.8, 2.8, 2.0, 1.2]],
@@ -164,7 +164,7 @@ export const table: TableView = {
 // ---- 0.3.0: several metrics, distributions, the frontier, ranks across metrics, agreement ----
 
 /** The two ways to score a judge on the ladder; they crown different judges. */
-const METRICS: MetricDef[] = [
+export const METRICS: MetricDef[] = [
   { id: "pairs", label: "Rung pairs ordered right", better: "higher", min: 0.7, max: 1, decimals: 2, interval: { level: 0.95, method: "resampling the 5 items" } },
   {
     id: "separation",
@@ -185,7 +185,7 @@ function rankRanges(ranges: { lo: number; hi: number }[]): [number, number][] {
   return ranges.map((own) => [1 + ranges.filter((other) => other.lo > own.hi).length, ranges.length - ranges.filter((other) => other.hi < own.lo).length]);
 }
 
-const PAIR_RANGES = JUDGES.map(([, , pairs], i) => ({ lo: Math.round((pairs - 0.02 - (i % 3) * 0.005) * 1000) / 1000, hi: Math.min(1, Math.round((pairs + 0.02 + (i % 2) * 0.005) * 1000) / 1000) }));
+export const PAIR_RANGES = JUDGES.map(([, , pairs], i) => ({ lo: Math.round((pairs - 0.02 - (i % 3) * 0.005) * 1000) / 1000, hi: Math.min(1, Math.round((pairs + 0.02 + (i % 2) * 0.005) * 1000) / 1000) }));
 const GAP_RANGES = JUDGES.map(([, , , means], i) => ({ lo: Math.round((gap(means) - 0.3 - (i % 3) * 0.05) * 100) / 100, hi: Math.round((gap(means) + 0.3 + (i % 2) * 0.05) * 100) / 100 }));
 const PAIR_RANKS = rankRanges(PAIR_RANGES);
 const GAP_RANKS = rankRanges(GAP_RANGES);
@@ -198,7 +198,7 @@ const GAP_TONES: Record<string, { tone: "warn" | "bad" | "good"; words: string }
   j_qwen4: { tone: "bad", words: "out of order" },
 };
 
-const BY_METRIC: Record<string, Record<string, MetricValue>> = Object.fromEntries(
+export const BY_METRIC: Record<string, Record<string, MetricValue>> = Object.fromEntries(
   JUDGES.map(([id, , pairs, means], i) => [
     id,
     {

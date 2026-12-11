@@ -61,7 +61,9 @@ function betterCorner(x: Axis, y: Axis): { arrow: string; words: string; right: 
  * points share one mark, sized by and labeled with their count. With diagonal, a dashed line is
  * where x equals y: on it the two agree. With frontier, a step line joins the points no other point
  * beats on both axes, and the points it leaves out are lighter. connect "group" joins a group's
- * points in their given order, such as one model's thinking levels. Axes may be log. Points with a
+ * points in their given order, such as one model's thinking levels ("selected": only the picked
+ * point's group; points with no group are never joined). intervals "selected" or "none" draws
+ * fewer ranges. Axes may be log. Points with a
  * facet draw in one panel per facet on shared axes. A click or Enter on a mark highlights its
  * points (in every view the figure draws) and writes them under the chart; the legend picks a group.
  */
@@ -90,8 +92,11 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
   });
   const marks = () => panels().flatMap((panel) => panel.marks);
   const most = () => Math.max(1, ...marks().map((mark) => mark.count));
-  const xAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.x, p.x_lo ?? p.x, p.x_hi ?? p.x]), data().x));
-  const yAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => [p.y, p.y_lo ?? p.y, p.y_hi ?? p.y]), data().y));
+  const intervals = () => data().intervals ?? "all";
+  // Ranges widen the axes only when they can draw, so the axes don't move when the pick changes.
+  const ranged = () => intervals() !== "none";
+  const xAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => (ranged() ? [p.x, p.x_lo ?? p.x, p.x_hi ?? p.x] : [p.x])), data().x));
+  const yAxis = createMemo(() => scaleAxis(data().points.flatMap((p) => (ranged() ? [p.y, p.y_lo ?? p.y, p.y_hi ?? p.y] : [p.y])), data().y));
   const x = (value: number) => place(xAxis(), LEFT, WIDTH - RIGHT)(value);
   const y = (value: number) => place(yAxis(), HEIGHT - BOTTOM, TOP)(value);
   const radius = (mark: Merged) => (most() === 1 ? 5 : 4 + 10 * Math.sqrt(mark.count / most()));
@@ -168,13 +173,15 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
       const keep = panel.marks.filter((mark) => mark.frontier).sort((a, b) => a.x - b.x || a.y - b.y);
       return keep.map((mark, i) => (i ? `H${x(mark.x).toFixed(1)}V${y(mark.y).toFixed(1)}` : `M${x(mark.x).toFixed(1)},${y(mark.y).toFixed(1)}`)).join("");
     };
-    // Lines through each group's points in their given order.
+    // Lines through each named group's points in their given order: every group's, or with
+    // "selected" only the picked point's. Points with no group are never joined.
+    const joined = (name: string) => name !== "" && (data().connect === "group" || (data().connect === "selected" && data().points.some((p) => (p.group ?? "") === name && props.ctx.choice.highlight().includes(p.id))));
     const connections = () =>
-      data().connect === "group"
+      data().connect
         ? groups().map((name, index) => {
             const points = data().points.filter((p) => (p.group ?? "") === name && (panel.name === undefined || (p.facet ?? "Other") === panel.name));
             return { index, d: points.map((p, i) => `${i ? "L" : "M"}${x(p.x).toFixed(1)},${y(p.y).toFixed(1)}`).join(""), name, count: points.length };
-          }).filter((line) => line.count > 1)
+          }).filter((line) => line.count > 1 && joined(line.name))
         : [];
     const labels = createMemo(() => {
       const shown = panel.marks.filter((mark) => labelled(mark, panel.marks));
@@ -186,7 +193,7 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
       );
       return shown.map((mark, i) => ({ mark, y: spread[i] }));
     });
-    const whiskers = () => panel.marks.flatMap((mark) => mark.points.map((p) => ({ p, mark })));
+    const whiskers = () => (intervals() === "none" ? [] : panel.marks.filter((mark) => intervals() === "all" || on(mark)).flatMap((mark) => mark.points.map((p) => ({ p, mark }))));
     return (
       <svg
         class={{ "dt-svg": true, "dt-svg-square": true, "dt-panel": panel.name !== undefined }}
@@ -321,7 +328,8 @@ export function Scatter(props: { view: ScatterView; ctx: ViewContext }) {
           {[
             corner() ? `Better is ${corner()!.words}.` : "",
             data().frontier ? `Solid step line: the frontier, ${marks().filter((mark) => mark.frontier).length} points no other point beats on both axes; lighter points are beaten.` : "",
-            data().connect ? "Thin lines join each group's points in the given order." : "",
+            data().connect === "group" ? "Thin lines join each group's points in the given order." : data().connect === "selected" && groups().some(Boolean) ? "Pick a point to join its group's points in order." : "",
+            intervals() === "selected" && data().points.some((p) => p.x_lo !== undefined || p.y_lo !== undefined) ? "Pick a point for its range." : "",
           ]
             .filter(Boolean)
             .join(" ")}
