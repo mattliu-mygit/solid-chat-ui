@@ -142,6 +142,8 @@ function QueuedEditor(props: { text: string; label: string; save: (text: string)
         }
         onInput={(event) => setText(event.currentTarget.value)}
         onKeyDown={(event) => {
+          // An IME confirms its text with Enter and cancels it with Esc; neither key is the editor's.
+          if (event.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             save();

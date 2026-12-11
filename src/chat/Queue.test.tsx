@@ -82,6 +82,19 @@ describe("Queue", () => {
     expect(screen.getByRole("button", { name: "Does anything read it before init?" })).toBeInTheDocument();
   });
 
+  it("leaves Esc and ⌘↵ to an IME while it composes", () => {
+    const { calls } = setup();
+    fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Edit" }));
+    flush();
+    const editor = screen.getByRole("textbox", { name: "Queued message" });
+    fireEvent.input(editor, { target: { value: "にほん" } });
+    expect(fireEvent.keyDown(editor, { key: "Escape", isComposing: true })).toBe(true);
+    fireEvent.keyDown(editor, { key: "Enter", metaKey: true, keyCode: 229 });
+    flush();
+    expect(calls.save).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "Queued message" })).toBe(editor);
+  });
+
   it("keeps an open editor and its text when the app hands a new copy of the queue", () => {
     const { setItems } = setup();
     fireEvent.click(within(screen.getAllByRole("listitem")[0]).getByRole("button", { name: "Edit" }));
