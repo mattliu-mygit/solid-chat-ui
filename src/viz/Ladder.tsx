@@ -1,8 +1,8 @@
 import { createMemo, For, Show } from "solid-js";
-import { axisFor, cellParts, formatNumber, rankText, scale, seriesColor, sortByMetric, spreadApart, toneWord } from "./common";
+import { axisFor, cellParts, formatNumber, goodness, rankText, scale, seriesColor, sortByMetric, spreadApart, toneWord } from "./common";
 import { COMPACT_ROWS, DataTable, Frame, Pickers, PickButton, tickCount, useMetric, type TableModel, type ViewContext } from "./Frame";
 import { Legend, Mark, YAxis } from "./parts";
-import type { LadderMember, LadderView, MetricValue } from "./spec";
+import type { LadderMember, LadderView, Metric, MetricValue } from "./spec";
 
 const MIN_HEIGHT = 300;
 const LEFT = 44;
@@ -30,13 +30,13 @@ function rungsOf(order: LadderView["data"]["order"]): { rung: string; place: num
   });
 }
 
-/** Where a member's values break the known order: every lower rung that scores above a higher rung (ties within a group are fine). */
-function flipsOf(values: Record<string, number | null>, rungs: ReturnType<typeof rungsOf>): Flip[] {
+/** Where a member's values break the known order: every lower rung that scores better than a higher rung, by the metric's direction (ties within a group are fine). */
+function flipsOf(values: Record<string, number | null>, rungs: ReturnType<typeof rungsOf>, metric: Metric | undefined): Flip[] {
   const flips: Flip[] = [];
   for (const a of rungs)
     for (const b of rungs) {
       const [va, vb] = [values[a.rung], values[b.rung]];
-      if (a.group < b.group && typeof va === "number" && typeof vb === "number" && vb > va) flips.push({ higher: a.rung, lower: b.rung });
+      if (a.group < b.group && typeof va === "number" && typeof vb === "number" && goodness(vb, metric) < goodness(va, metric)) flips.push({ higher: a.rung, lower: b.rung });
     }
   return flips;
 }
@@ -72,7 +72,7 @@ export function Ladder(props: { view: LadderView; ctx: ViewContext }) {
   });
   const rungs = createMemo(() => rungsOf(props.view.data.order));
   const members = () => props.view.data.members;
-  const flips = createMemo(() => new Map(members().map((member) => [member.id, flipsOf(member.values, rungs())])));
+  const flips = createMemo(() => new Map(members().map((member) => [member.id, flipsOf(member.values, rungs(), props.view.metric)])));
   // Tall enough for every member's end label.
   const height = () => Math.max(MIN_HEIGHT, TOP + BOTTOM + members().length * LABEL_GAP + 20);
   /** The right margin: the end numbers', or room for the picked member's name, which its line ends in. */

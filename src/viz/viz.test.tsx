@@ -114,6 +114,15 @@ describe("ViewFigure", () => {
     expect(within(box).getByRole("table", { name: "claude-opus-4-8-medium: values per item" })).toBeInTheDocument();
   });
 
+  it("judges a ladder's order by the metric's direction", () => {
+    const errors = (better: "higher" | "lower") =>
+      ({ ...ladder, title: `Error, ${better} better`, metric: { label: "error", better }, data: { order: ["exact", "close", "far"], members: [{ id: "m", label: "judge", values: { exact: 0.1, close: 0.3, far: 0.9 } }] } }) as View;
+    render(() => <ViewFigure mode="full" view={errors("lower")} />);
+    expect(within(figure("Error, lower better")).getByRole("button", { name: /^1\. judge/ })).toHaveAccessibleName(/in order$/);
+    render(() => <ViewFigure mode="full" view={errors("higher")} />);
+    expect(within(figure("Error, higher better")).getByRole("button", { name: /^1\. judge/ })).toHaveAccessibleName(/out of order: close above exact, far above exact, far above close$/);
+  });
+
   it("makes each series point a button with its values, and the legend picks a line", () => {
     render(() => <ViewFigure mode="full" view={series} />);
     const box = figure(series.title);
