@@ -6,7 +6,7 @@ import type { HeatCell, HeatmapView, Tone } from "./spec";
 /** How strongly the heat color shows at its darkest, in percent; the cell text keeps 4.5:1 up to it. */
 const DARKEST = 45;
 
-const cellOf = (cell: HeatCell): { value: number | null; tone?: Tone; words?: string; n?: number; extra?: Record<string, number | string | null> } => (cell !== null && typeof cell === "object" ? cell : { value: cell });
+const cellOf = (cell: HeatCell): { value: number | null; tone?: Tone; words?: string; n?: number; count?: string; extra?: Record<string, number | string | null> } => (cell !== null && typeof cell === "object" ? cell : { value: cell });
 
 /**
  * heatmap: rows × columns, each cell's number written in it on a color that is stronger for higher
@@ -19,7 +19,9 @@ const cellOf = (cell: HeatCell): { value: number | null; tone?: Tone; words?: st
  * around the drawn cells' median instead, with a key above the table that says, in words, what
  * each color means; numbers "select" draws small square cells under column names turned 60
  * degrees, every row shown, and writes numbers only for the picked row. cell_label writes what one
- * cell holds above the table; row_label and column_label head the corner cell. Compact, the first
+ * cell holds above the table; row_label and column_label head the corner cell. A cell's count, when
+ * it has one, is written in place of its value. numbered puts each row's number before its name and
+ * heads the columns with the numbers, so a matrix of long names fits a side panel. Compact, the first
  * 5 rows show, and cell_label is left out.
  */
 export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
@@ -79,13 +81,19 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
     return at.row === row || (matrix() && column === at.row);
   };
   const valueText = (value: number | null) => formatNumber(value, props.view.metric?.decimals);
+  /** What a cell writes: its count when it has one, else its value. */
+  const cellText = (cell: ReturnType<typeof cellOf>) => cell.count ?? valueText(cell.value);
+  const numbered = () => data().numbered === true;
+  /** A column's heading: its row's number when numbered, else its name. */
+  const columnHead = (column: string, index: number) => (numbered() ? String(index + 1) : column);
   const cellWords = (row: number, column: number, more = false) => {
     const cell = cellOf(data().cells[row][column]);
     const tone = toneWord(cell.tone, cell.words);
     const label = matrix() && props.view.metric ? ` ${props.view.metric.label}` : "";
     const extras = more ? [...Object.entries(cell.extra ?? {}).map(([key, value]) => `${key} ${typeof value === "string" ? value : formatNumber(value)}`), ...(cell.n !== undefined ? [`n ${cell.n}`] : [])] : [];
     const name = matrix() ? `${data().rows[row]} × ${data().columns[column]}` : `${data().rows[row]}, ${data().columns[column]}`;
-    return `${name}: ${cell.value === null ? "not measured" : valueText(cell.value) + label}${tone ? `, ${tone}` : ""}${extras.length ? `; ${extras.join(", ")}` : ""}`;
+    const counted = cell.count !== undefined && cell.value !== null ? ` (${cell.count})` : "";
+    return `${name}: ${cell.value === null ? "not measured" : valueText(cell.value) + label + counted}${tone ? `, ${tone}` : ""}${extras.length ? `; ${extras.join(", ")}` : ""}`;
   };
   const rowWords = (row: number) =>
     `${data().rows[row]}: ${data()
@@ -129,7 +137,7 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
       { text: label },
       ...data().columns.map((_, column) => {
         const cell = cellOf(data().cells[row][column]);
-        return matrix() && row === column ? { text: "", numeric: true } : { text: valueText(cell.value), tone: cell.tone, words: cell.words, numeric: true };
+        return matrix() && row === column ? { text: "", numeric: true } : { text: valueText(cell.value) + (cell.count !== undefined && cell.value !== null ? ` (${cell.count})` : ""), tone: cell.tone, words: cell.words, numeric: true };
       }),
     ]),
   });
@@ -181,9 +189,9 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
               </Show>
             </th>
             <For each={shownColumns()}>
-              {(column) => (
-                <th scope="col" class={small() ? "dt-heat-name" : undefined}>
-                  {small() ? <span>{column}</span> : column}
+              {(column, index) => (
+                <th scope="col" class={small() ? "dt-heat-name" : undefined} abbr={numbered() ? column : undefined}>
+                  {small() ? <span>{columnHead(column, index())}</span> : columnHead(column, index())}
                 </th>
               )}
             </For>
@@ -203,6 +211,9 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
                     aria-pressed={picked()?.row === row() && picked()?.column === null ? "true" : "false"}
                     onClick={() => pick(row(), null)}
                   >
+                    <Show when={numbered()}>
+                      <span class="dt-heat-number">{row() + 1}</span>{" "}
+                    </Show>
                     {label}
                   </button>
                 </th>
@@ -221,7 +232,7 @@ export function Heatmap(props: { view: HeatmapView; ctx: ViewContext }) {
                             aria-pressed={picked()?.row === row() && picked()?.column === column() ? "true" : "false"}
                             onClick={() => pick(row(), column())}
                           >
-                            {writes(row(), column()) ? (small() ? valueText(cell().value).replace(/^(-?)0\./, "$1.") : valueText(cell().value)) : ""}
+                            {writes(row(), column()) ? (small() ? cellText(cell()).replace(/^(-?)0\./, "$1.") : cellText(cell())) : ""}
                             <Show when={!small() && toneWord(cell().tone, cell().words)}>
                               <span class="dt-heat-word">
                                 <ToneWord tone={cell().tone} words={cell().words} />

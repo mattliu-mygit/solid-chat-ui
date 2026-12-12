@@ -6,13 +6,13 @@ import { Markdown } from "../src";
 import { validateView, ViewBlock, ViewFigure, type View } from "../src/viz";
 import { Study, studyOnly, Switcher, themes } from "./study";
 import { STUDY } from "./study-fixtures";
-import { agreement, bump, counts, edges, edgeValues, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "./viz-fixtures";
+import { agreement, agreementCounts, answers, bump, counts, edges, edgeValues, experiment, frontier, heatmap, intervals, items, judges, ladder, latency, order, outcomes, ranking, REPLY, scatter, section, series, strips, table } from "./viz-fixtures";
 
 // The viz gallery: every view kind with the judge-ladder study's data, in a light and a dark theme,
 // an experiment drawn compact (as in chat) and full (as in a panel), and an agent's reply with
 // ditto-view blocks drawn through Markdown's fences. Every fixture passes validateView. At the top,
 // Golem's judge study, full or compact as the dev switcher picks (gallery/study.tsx).
-for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, edges, edgeValues, ...STUDY.map(([, view]) => view)]) {
+for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, edges, edgeValues, order, outcomes, agreementCounts, items, section, answers, ...STUDY.map(([, view]) => view)]) {
   const result = validateView(view);
   if (!result.ok) throw new Error(`${view.title}: ${JSON.stringify(result.problems)}`);
 }
@@ -44,6 +44,11 @@ function Theme(props: { mode: "light" | "dark" }) {
     ["dist, auto: counts for 1–5 scores", counts],
     ["dist, auto: raincloud for 60 values a row", latency],
     ["scatter: frontier, log cost, thinking levels joined", frontier],
+    ["ranking: the leader's dot in its tone's color, beside its word", order],
+    ["outcomes: right order, tied, wrong order", outcomes],
+    ["heatmap, matrix mode, numbered, with counts", agreementCounts],
+    ["items: flagged items and the drafts the judges split on", items],
+    ["section: a question folded to its answer", section],
   ];
   return (
     <div class="g-theme" data-theme={props.mode} role="group" aria-label={`${props.mode} theme`}>
@@ -72,6 +77,14 @@ function Theme(props: { mode: "light" | "dark" }) {
               </>
             )}
           </For>
+        </div>
+      </Section>
+      <Section title="experiment of sections: one answer per question, compact 430 pixels wide (a side panel) and full">
+        <div class="g-edges" data-answers="">
+          <ViewFigure view={answers} mode="full" remember={`gallery.${props.mode}.answers-full`} />
+          <div class="g-side-panel">
+            <ViewFigure view={answers} remember={`gallery.${props.mode}.answers-panel`} />
+          </div>
         </div>
       </Section>
       <Section title="experiment, full: one metric picker and one highlight for every view">

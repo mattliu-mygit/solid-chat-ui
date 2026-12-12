@@ -63,8 +63,15 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
   });
   const groups = createMemo(() => [...new Set(props.view.data.rows.flatMap((row) => (row.group ? [row.group] : [])))]);
   const groupIndex = (row: ValueRow) => (row.group ? groups().indexOf(row.group) : 0);
-  /** A mark's color: its group's when rows have groups; else gray, since one color for every row means nothing and the tone word carries the meaning. */
-  const markColor = (row: ValueRow) => (groups().length ? seriesColor(groupIndex(row)) : "var(--dt-neutral)");
+  /**
+   * A mark's color: its group's when rows have groups; else its tone's, beside the tone's word (such
+   * as the leader in green with "first"); else gray, since one color for every row means nothing.
+   */
+  const markColor = (row: ValueRow) => {
+    if (groups().length) return seriesColor(groupIndex(row));
+    const tone = toned(cell(row)).tone;
+    return tone && tone !== "neutral" && toneWord(tone, toned(cell(row)).words) ? `var(--dt-${tone})` : "var(--dt-neutral)";
+  };
   const axis = createMemo(() => {
     const values = props.view.data.rows.flatMap((row) => {
       const c = cell(row);
@@ -241,7 +248,7 @@ export function Rows(props: { view: RankingView | IntervalsView; ctx: ViewContex
                               <line class={{ "dt-range": true, "dt-muted": anyOn() && !on(entry.row) }} x1={x(c().lo!)} x2={x(c().hi!)} y1="50%" y2="50%" stroke={markColor(entry.row)} />
                             </Show>
                             <Show when={c().value !== null}>
-                              <Marker at={x(c().value!)} index={groupIndex(entry.row)} color={markColor(entry.row)} size={on(entry.row) ? 7 : 5} muted={anyOn() && !on(entry.row)} />
+                              <Marker at={x(c().value!)} index={groupIndex(entry.row)} color={markColor(entry.row)} size={on(entry.row) ? 8 : 6} muted={anyOn() && !on(entry.row)} />
                             </Show>
                           </svg>
                           <span class="dt-value">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, scatter, series, strips, table } from "../../gallery/viz-fixtures";
+import { agreement, agreementCounts, answers, bump, counts, experiment, frontier, heatmap, intervals, items, judges, ladder, latency, order, outcomes, ranking, scatter, section, series, strips, table, tested } from "../../gallery/viz-fixtures";
 import { parseViewBlocks } from "./blocks";
 import { AGENT_GUIDE } from "./guide";
 import { MAX_VIEW_BYTES, validateView, type Problem } from "./spec";
@@ -13,7 +13,7 @@ const base = { ditto_view: 2, kind: "ranking", title: "T", summary: "S.", data: 
 
 describe("validateView", () => {
   it("accepts every gallery fixture, as objects and as text", () => {
-    for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment]) {
+    for (const view of [ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, experiment, order, outcomes, agreementCounts, items, tested, section, answers]) {
       expect(codes(view)).toEqual([]);
       expect(validateView(JSON.stringify(view))).toMatchObject({ ok: true, view: { kind: view.kind } });
     }
@@ -21,7 +21,7 @@ describe("validateView", () => {
 
   it("accepts every example in AGENT_GUIDE", () => {
     const examples = [...AGENT_GUIDE.matchAll(/```json\n(.*)\n```/g)].map((m) => m[1]);
-    expect(examples).toHaveLength(12);
+    expect(examples).toHaveLength(15);
     for (const example of examples) expect(codes(example)).toEqual([]);
   });
 
@@ -75,6 +75,36 @@ describe("validateView", () => {
       "missing /data/views/0/data/rows/0/label",
       "missing /data/views/0/data/rows/0/value",
     ]);
+  });
+
+  it("checks outcomes: 2 to 6 outcomes, counts by their ids, and whole counts", () => {
+    expect(codes({ ...outcomes, data: { ...outcomes.data, outcomes: outcomes.data.outcomes.slice(0, 1) } })).toContain("bad_shape /data/outcomes");
+    expect(codes({ ...outcomes, data: { ...outcomes.data, rows: [{ id: "a", label: "A", counts: { right: 3, lost: 1 } }] } })).toEqual(["bad_value /data/rows/0/counts/lost"]);
+    expect(codes({ ...outcomes, data: { ...outcomes.data, rows: [{ id: "a", label: "A", counts: { right: 2.5, tied: -1 } }] } })).toEqual(["bad_value /data/rows/0/counts/right", "bad_value /data/rows/0/counts/tied"]);
+    expect(codes({ ...outcomes, data: { ...outcomes.data, outcomes: [...outcomes.data.outcomes, outcomes.data.outcomes[0]] } })).toEqual(["duplicate_id /data/outcomes/3/id"]);
+  });
+
+  it("checks items: values and emphasis by column id, and what bold means", () => {
+    const row = items.data.rows[0];
+    expect(codes({ ...items, data: { ...items.data, rows: [{ ...row, values: { nobody: 1 } }] } })).toEqual(["bad_value /data/rows/0/values/nobody"]);
+    expect(codes({ ...items, data: { ...items.data, rows: [{ ...row, emphasis: ["nobody"] }] } })).toEqual(["bad_value /data/rows/0/emphasis/0"]);
+    expect(codes({ ...items, data: { ...items.data, emphasis_label: undefined } })).toEqual(["missing /data/emphasis_label"]);
+    expect(codes({ ...items, data: { ...items.data, more: 1.5 } })).toEqual(["bad_value /data/more"]);
+  });
+
+  it("checks sections: charts only inside, ids unique in an experiment, and an open state it knows", () => {
+    expect(codes({ ...section, data: { ...section.data, views: [{ ...tested, ditto_view: undefined }] } })).toEqual(["bad_value /data/views/0/kind"]);
+    expect(codes({ ...section, data: { ...section.data, views: [{ ...experiment, ditto_view: undefined }] } })).toEqual(["bad_value /data/views/0/kind"]);
+    expect(codes({ ...section, data: { ...section.data, open: "sometimes" } })).toEqual(["bad_value /data/open"]);
+    expect(codes({ ...section, data: { ...section.data, terms: [{ term: "pair" }] } })).toEqual(["missing /data/terms/0/words"]);
+    const views = answers.data.views!;
+    expect(codes({ ...answers, data: { ...answers.data, views: [...views, views[1]] } })).toEqual([`duplicate_id /data/views/${views.length}/data/id`]);
+    expect(codes({ ...section, metrics: [{ id: "pairs", label: "pairs" }] })).toContain("bad_value /metrics");
+  });
+
+  it("checks a heatmap's counts and numbered columns", () => {
+    expect(codes({ ...agreementCounts, data: { ...agreementCounts.data, cells: agreementCounts.data.cells.map((row) => row.map((cell) => (cell === null ? null : { value: 0.5, count: 3 }))) } })).toContain("wrong_type /data/cells/0/1/count");
+    expect(codes({ ...heatmap, data: { ...heatmap.data, numbered: true } })).toEqual(["bad_value /data/numbered"]);
   });
 
   it("reads ditto_view 1 as 2", () => {

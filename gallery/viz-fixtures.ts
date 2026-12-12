@@ -2,7 +2,7 @@
 // models each scored five canned drafts of known quality, best first, on closeness from 1 to 5.
 // The four judges docs/viz-design.md quotes keep their measured rung means and pairwise scores; the
 // other sixteen are invented around them.
-import type { BumpView, DistView, ExperimentView, HeatmapView, IntervalsView, LadderView, MetricDef, MetricValue, RankingView, ScatterView, SeriesView, TableView } from "../src/viz";
+import type { BumpView, DistView, ExperimentView, HeatmapView, IntervalsView, ItemsView, LadderView, MetricDef, MetricValue, OutcomesView, RankingView, ScatterView, SectionView, SeriesView, TableView } from "../src/viz";
 
 export const RUNGS = ["verbatim", "paraphrase", "partial", "plausible", "offtopic"] as const;
 export const ITEMS = ["pr64911-r1", "pr64930-r2", "pr65002-r1", "pr65017-r3", "pr65120-r1"];
@@ -421,6 +421,203 @@ export const edgeValues: DistView = {
     rows: [
       { id: "all", label: "passes every time", values: [1, 1, 1, 0.9] },
       { id: "none", label: "never passes", values: [0, 0, 0.1] },
+    ],
+  },
+};
+
+// ---- 0.6.0: one answer per question ----
+
+/** Four judges of a 40-item review ladder (9 rung pairs an item, 360 in all), best first. */
+const LAYOUT_JUDGES: [id: string, label: string, right: number, tied: number, wrong: number, lo: number, hi: number][] = [
+  ["j_sonnet", "claude-sonnet-5-medium", 297, 54, 9, 0.78, 0.87],
+  ["j_fable_med", "claude-fable-5-2-medium", 285, 72, 3, 0.75, 0.83],
+  ["j_fable_high", "claude-fable-5-2-high", 282, 75, 3, 0.74, 0.82],
+  ["j_astra", "gpt-6-astra-medium", 282, 73, 5, 0.74, 0.82],
+];
+
+/** Each judge's share of rung pairs in the right order: the leader green with "first", the rest within noise. */
+export const order: RankingView = {
+  ditto_view: 2,
+  kind: "ranking",
+  title: "Pairs in the right order, per judge",
+  summary: "claude-sonnet-5-medium is first, within noise of the other 3.",
+  metric: { label: "pairs in the right order", unit: "share", better: "higher", interval: { level: 0.95, method: "resampling the 40 items" } },
+  data: {
+    rows: LAYOUT_JUDGES.map(([id, label, right, tied, wrong, lo, hi], index) => ({
+      id,
+      label,
+      value: Math.round((right / (right + tied + wrong)) * 1000) / 1000,
+      lo,
+      hi,
+      count: `${right} of ${right + tied + wrong}`,
+      rank_range: [1, 4] as [number, number],
+      ...(index === 0 ? { tone: "good" as const, words: "first, within noise" } : {}),
+    })),
+  },
+};
+
+/** Each judge's rung pairs right, tied, and in the wrong order. */
+export const outcomes: OutcomesView = {
+  ditto_view: 2,
+  kind: "outcomes",
+  title: "Each judge's pairs, by outcome",
+  summary: "claude-sonnet-5-medium puts 9 pairs in the wrong order; the others 3 to 5.",
+  note: "Each bar is all of a judge's rung pairs, left to right: right order, tied, then wrong order.",
+  data: {
+    unit: "pairs",
+    outcomes: [
+      { id: "right", label: "right order" },
+      { id: "tied", label: "tied" },
+      { id: "wrong", label: "wrong order", tone: "bad" },
+    ],
+    rows: LAYOUT_JUDGES.map(([id, label, right, tied, wrong], index) => ({ id, label, counts: { right, tied, wrong }, ...(index === 0 ? { words: "the most wrong order" } : {}) })),
+  },
+};
+
+/** How many of the 200 drafts each pair of judges scored within half a point, numbered so long names fit. */
+const AGREE: (number | null)[][] = [
+  [null, 151, 149, 160],
+  [151, null, 196, 171],
+  [149, 196, null, 169],
+  [160, 171, 169, null],
+];
+export const agreementCounts: HeatmapView = {
+  ditto_view: 2,
+  kind: "heatmap",
+  title: "Drafts each pair scored within 0.5",
+  summary: "The two fable judges agree most (196 of 200).",
+  metric: { label: "share within 0.5", better: "higher", decimals: 2 },
+  data: {
+    mode: "matrix",
+    numbered: true,
+    scale: "data",
+    row_label: "Judge",
+    cell_label: "drafts the two judges scored within 0.5, of 200",
+    rows: LAYOUT_JUDGES.map(([, label]) => label),
+    columns: LAYOUT_JUDGES.map(([, label]) => label),
+    cells: AGREE.map((row) => row.map((agree) => (agree === null ? null : { value: agree / 200, count: String(agree), n: 200 }))),
+  },
+};
+
+/** The drafts the judges split on, with each judge's score, and the items to fix first. */
+export const items: ItemsView = {
+  ditto_view: 2,
+  kind: "items",
+  title: "Drafts the judges split on",
+  summary: "2 broken items to fix, and 4 drafts the judges split on.",
+  data: {
+    row_label: "Split draft",
+    columns: LAYOUT_JUDGES.map(([id, label], index) => ({ id, label, short: String(index + 1) })),
+    emphasis_label: "the score 1.5 or more from the judges' median",
+    flagged: [
+      { id: "pr61200-r1", label: "pr61200-r1", reason: "Fix: every judge scored the copied comment 1 or 2" },
+      { id: "pr61207-r1", label: "pr61207-r1", reason: "Fix: every judge scored the copied comment 1 or 2" },
+    ],
+    rows: [
+      { id: "pr61235-r1:partial", label: "pr61235-r1", detail: "partial", values: { j_sonnet: 5, j_fable_med: 3, j_fable_high: 3, j_astra: 3 }, emphasis: ["j_sonnet"] },
+      { id: "pr61263-r1:paraphrase", label: "pr61263-r1", detail: "paraphrase", values: { j_sonnet: 3, j_fable_med: 5, j_fable_high: 5, j_astra: 4.5 }, emphasis: ["j_sonnet"] },
+      { id: "pr61291-r1:offtopic", label: "pr61291-r1", detail: "off-topic", values: { j_sonnet: 1, j_fable_med: 4, j_fable_high: 4, j_astra: 2.5 } },
+      { id: "pr61312-r1:partial", label: "pr61312-r1", detail: "partial", values: { j_sonnet: 4.67, j_fable_med: 3, j_fable_high: 3, j_astra: null } },
+    ],
+  },
+};
+
+/** What the study tested, open the first time and folded after. */
+export const tested: SectionView = {
+  ditto_view: 2,
+  kind: "section",
+  title: "What we tested",
+  summary: "40 review comments · 5 drafts each · 4 judges · 1,000 of 1,000 calls",
+  data: {
+    id: "tested",
+    open: "first_visit",
+    terms: [
+      { term: "Data", words: "40 of your review comments on acme/api pull requests, Nov 3 – Dec 2." },
+      { term: "verbatim", words: "your real comment, copied word for word" },
+      { term: "paraphrase", words: "the same points, reworded" },
+      { term: "partial", words: "some of your points, others left out" },
+      { term: "plausible", words: "sounds like a review, misses your point" },
+      { term: "off-topic", words: "a review of a different change" },
+      { term: "Right order", words: "verbatim = paraphrase > partial > plausible > off-topic" },
+      { term: "Best", words: "the judge that most often scores the better of two drafts higher." },
+    ],
+    views: [
+      {
+        kind: "table",
+        title: "The judges",
+        summary: "4 judges; claude-sonnet-5-medium's score is the mean of 3 calls.",
+        data: {
+          columns: [{ label: "Judge" }, { label: "Thinking" }, { label: "Calls per score" }],
+          rows: LAYOUT_JUDGES.map(([, label], index) => [label, label.split("-").pop()!, index === 0 ? 3 : 1]),
+        },
+      },
+    ],
+  },
+};
+
+/** The first question, as a section a reply can hold by itself. */
+export const section: SectionView = {
+  ditto_view: 2,
+  kind: "section",
+  title: "Which judge puts your drafts in the right order?",
+  summary: "No clear winner: all 4 at 78–83% of pairs in the right order; ranges overlap.",
+  data: {
+    id: "order",
+    terms: [
+      { term: "pair", words: "two drafts of one item, one better than the other; 9 per item." },
+      { term: "right order", words: "the better draft scored higher, e.g. claude-fable-5-2-medium on pr61235-r1: verbatim 5, partial 3." },
+    ],
+    views: [{ ...order, ditto_view: undefined }],
+    how_to_read: [
+      { term: "dot", words: "the share of a judge's pairs in the right order." },
+      { term: "line", words: "its 95% range: the share recounted on 4,000 resamples of the 40 items." },
+      { term: "rank 1–4", words: "the ranks it could hold given that noise." },
+    ],
+  },
+};
+
+/** The whole result: the verdict as the title, then one section per question. */
+export const answers: ExperimentView = {
+  ditto_view: 2,
+  kind: "experiment",
+  title: "No judge orders your drafts clearly better than the others",
+  summary: "Which judge orders my review ladder like I do?",
+  data: {
+    question: "Which judge orders my review ladder like I do?",
+    compared: "4 judges, by rung pairs in the right order",
+    views: [
+      tested,
+      { ...section, ditto_view: undefined },
+      {
+        kind: "section",
+        title: "How does each judge get pairs tied or in the wrong order?",
+        summary: "claude-sonnet-5-medium puts 9 pairs in the wrong order; the others 3–5.",
+        data: {
+          id: "mistakes",
+          terms: [
+            { term: "tied", words: "same score, e.g. pr61214-r1: plausible 1, off-topic 1." },
+            { term: "wrong order", words: "the worse draft scored higher, e.g. pr61242-r1: partial 5, paraphrase 4." },
+          ],
+          views: [{ ...outcomes, ditto_view: undefined }],
+          how_to_read: [{ words: "Each bar is all of a judge's pairs, left to right: right order, tied, then wrong order in red." }],
+        },
+      },
+      {
+        kind: "section",
+        title: "Do the judges agree with each other?",
+        summary: "claude-fable-5-2-medium and claude-fable-5-2-high agree most (196 of 200); claude-sonnet-5-medium differs most from the rest.",
+        data: {
+          id: "agree",
+          terms: [{ term: "within 0.5", words: "scores differ by half a point or less: 4 and 4.5 agree, 4 and 5 don't." }],
+          views: [{ ...agreementCounts, ditto_view: undefined }],
+        },
+      },
+      {
+        kind: "section",
+        title: "Which items should you read?",
+        summary: "2 broken items to fix, and 4 drafts the judges split on.",
+        data: { id: "items", views: [{ ...items, ditto_view: undefined }], how_to_read: [{ term: "split draft", words: "the judges' scores for one draft differ by 1.5 points or more." }] },
+      },
     ],
   },
 };

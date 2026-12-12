@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { flush } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
-import { agreement, bump, counts, experiment, frontier, heatmap, intervals, judges, ladder, latency, ranking, REPLY, scatter, series, strips, table } from "../../gallery/viz-fixtures";
+import { agreement, agreementCounts, answers, bump, counts, experiment, frontier, heatmap, intervals, items, judges, ladder, latency, order, outcomes, ranking, REPLY, scatter, section, series, strips, table, tested } from "../../gallery/viz-fixtures";
 import { scaleAxis } from "./common";
 import { distMode } from "./Dist";
 import { Markdown } from "../Markdown";
@@ -16,7 +16,7 @@ const click = (element: Element) => {
 };
 
 describe("ViewFigure", () => {
-  it.each([ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump] as View[])("draws $kind with its title, summary, and labeled marks", async (view) => {
+  it.each([ranking, intervals, ladder, heatmap, series, scatter, table, judges, agreement, strips, counts, latency, frontier, bump, order, outcomes, agreementCounts, items] as View[])("draws $kind with its title, summary, and labeled marks", async (view) => {
     render(() => <ViewFigure view={view} />);
     const box = figure(view.title);
     expect(box).toHaveAccessibleDescription(view.summary);
@@ -407,6 +407,129 @@ describe("ViewFigure with metrics, facets, and the new kinds", () => {
     render(() => <ViewFigure mode="full" view={bump} />);
     const box = figure(bump.title);
     expect(within(box).getByRole("button", { name: /^1\. swe-2-medium/ })).toHaveAccessibleName(/^1\. swe-2-medium: Rung pairs ordered right rank 1 \(0\.91\), How clearly it separates rungs rank 16 \(0\.4\); crosses \d+ lines$/);
+  });
+});
+
+describe("ViewFigure: one answer per question", () => {
+  const question = (name: RegExp | string) => screen.getByRole("button", { name });
+  /** jsdom here has no localStorage, as a page sandboxed to an opaque origin: a test that needs one stubs it. */
+  const withStorage = () => {
+    const saved = new Map<string, string>();
+    const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => void saved.set(key, value) };
+    vi.stubGlobal("localStorage", storage);
+    return saved;
+  };
+
+  it("colors a ranking's mark by its tone when it has a word, and grays the rest", () => {
+    render(() => <ViewFigure view={order} mode="full" />);
+    const marks = [...figure(order.title).querySelectorAll<SVGPathElement>(".dt-marker path")].map((path) => path.getAttribute("fill"));
+    expect(marks).toEqual(["var(--dt-good)", "var(--dt-neutral)", "var(--dt-neutral)", "var(--dt-neutral)"]);
+    expect(within(figure(order.title)).getAllByRole("button", { name: /^Rank / })[0]).toHaveAccessibleName(/first, within noise$/);
+  });
+
+  it("draws each outcome row as a bar with its counts in words, and writes a picked row", () => {
+    render(() => <ViewFigure view={outcomes} mode="full" />);
+    const rows = within(figure(outcomes.title)).getAllByRole("button", { name: /pairs/ });
+    expect(rows).toHaveLength(4);
+    expect(rows[0]).toHaveAccessibleName("claude-sonnet-5-medium: 297 right order, 54 tied, 9 wrong order, of 360 pairs; the most wrong order");
+    expect(rows[0]).toHaveTextContent("297 right order · 54 tied · 9 wrong order · of 360 pairs · the most wrong order");
+    const parts = [...rows[0].querySelectorAll<HTMLElement>(".dt-outcome-part")];
+    expect(parts.map((part) => [part.dataset.look, part.style.inlineSize])).toEqual([
+      ["neutral", "82.5%"],
+      ["outline", "15%"],
+      ["bad", "2.5%"],
+    ]);
+    click(rows[0]);
+    expect(figure(outcomes.title).querySelector(".dt-details")).toHaveTextContent("claude-sonnet-5-medium: 297 right order, 54 tied, 9 wrong order, of 360 pairs; the most wrong order.");
+    click(within(figure(outcomes.title)).getByRole("button", { name: "Show as table" }));
+    expect(within(figure(outcomes.title)).getByRole("columnheader", { name: "Total pairs" })).toBeInTheDocument();
+  });
+
+  it("lists flagged items by reason, keys short columns, and says what bold means", () => {
+    render(() => <ViewFigure view={items} mode="full" />);
+    const box = figure(items.title);
+    expect(box.querySelectorAll(".dt-flagged")).toHaveLength(1);
+    expect(box.querySelector(".dt-flagged")).toHaveTextContent("Fix: every judge scored the copied comment 1 or 2 pr61200-r1, pr61207-r1");
+    expect(box.querySelector(".dt-items-key")).toHaveTextContent("Columns: 1 claude-sonnet-5-medium · 2 claude-fable-5-2-medium");
+    expect(within(box).getByRole("columnheader", { name: "claude-sonnet-5-medium" })).toHaveTextContent("1");
+    const first = within(box).getAllByRole("row")[1];
+    expect(first).toHaveTextContent("pr61235-r1 partial5 (bold)333");
+    expect(first.querySelector(".dt-emphasis")).toHaveTextContent("5");
+    expect(within(box).getAllByRole("row")[4]).toHaveTextContent("—");
+    expect(box).toHaveTextContent("Bold: the score 1.5 or more from the judges' median.");
+  });
+
+  it("numbers a matrix's rows and columns and writes each cell's count", () => {
+    render(() => <ViewFigure view={agreementCounts} mode="full" />);
+    const box = figure(agreementCounts.title);
+    expect(within(box).getAllByRole("columnheader").slice(1).map((head) => head.textContent)).toEqual(["1", "2", "3"]);
+    expect(within(box).getByRole("button", { name: "claude-fable-5-2-medium: all values" })).toHaveTextContent("2 claude-fable-5-2-medium");
+    const cell = within(box).getByRole("button", { name: /^claude-fable-5-2-high × claude-fable-5-2-medium/ });
+    expect(cell).toHaveTextContent("196");
+    expect(cell).toHaveAccessibleName("claude-fable-5-2-high × claude-fable-5-2-medium: 0.98 share within 0.5 (196)");
+  });
+
+  it("folds a section to its question and answer, and keeps the reader's choice under the app's key", async () => {
+    const saved = withStorage();
+    const view = { ...section, data: { ...section.data, id: "fold-test" } };
+    render(() => <ViewFigure view={view} remember="test.exp-1" />);
+    const fold = question(/^Which judge puts your drafts in the right order\?/);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(fold).toHaveAccessibleDescription(section.summary);
+    expect(screen.getByText(section.data.terms![0].words, { exact: false })).toBeVisible();
+    // The chart draws inside with the section as its caption: a quiet title, the summary read only.
+    const chart = figure(order.title);
+    expect(chart.querySelector(".dt-title")).toHaveClass("dt-title-quiet");
+    expect(chart.querySelector(".dt-summary")).toHaveClass("dt-sr-only");
+    expect(within(chart).queryByRole("button", { name: "Maximize" })).toBeNull();
+    expect(screen.getByText("How to read this").closest("details")).not.toHaveAttribute("open");
+    expect(await axeViolations()).toEqual([]);
+    click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById(fold.getAttribute("aria-controls")!)).not.toBeVisible();
+    expect(saved.get("test.exp-1.fold-test")).toBe("0");
+    vi.unstubAllGlobals();
+  });
+
+  it("opens a first_visit section only the first time its key is seen", () => {
+    const saved = withStorage();
+    const first = render(() => <ViewFigure view={tested} remember="test.exp-2" />);
+    expect(within(first).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "true");
+    const later = render(() => <ViewFigure view={tested} remember="test.exp-2" />);
+    expect(within(later).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "false");
+    // Another experiment's key opens again.
+    const other = render(() => <ViewFigure view={tested} remember="test.exp-3" />);
+    expect(within(other).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "true");
+    expect(saved.get("test.exp-2.tested")).toBe("0");
+    vi.unstubAllGlobals();
+  });
+
+  it("opens a first_visit section once per page load where storage throws", () => {
+    expect(globalThis.localStorage).toBeUndefined();
+    const first = render(() => <ViewFigure view={tested} remember="test.exp-4" />);
+    expect(within(first).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "true");
+    const later = render(() => <ViewFigure view={tested} remember="test.exp-4" />);
+    expect(within(later).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "false");
+    // A choice the reader made lasts while the page is open.
+    click(within(later).getByRole("button", { name: /^What we tested/ }));
+    const again = render(() => <ViewFigure view={tested} remember="test.exp-4" />);
+    expect(within(again).getByRole("button", { name: /^What we tested/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("draws an experiment's sections in place even compact, with the verdict as its title", async () => {
+    render(() => <ViewFigure view={answers} remember="test.exp-5" />);
+    const article = screen.getByRole("article", { name: answers.title });
+    const folds = within(article).getAllByRole("button", { expanded: true });
+    expect(folds.map((fold) => fold.querySelector(".dt-question")!.textContent)).toEqual([
+      "What we tested",
+      "Which judge puts your drafts in the right order?",
+      "How does each judge get pairs tied or in the wrong order?",
+      "Do the judges agree with each other?",
+      "Which items should you read?",
+    ]);
+    expect(within(article).queryByText(/more views?/)).toBeNull();
+    expect(within(article).getAllByRole("button", { name: "Maximize" })).toHaveLength(1);
+    expect(await axeViolations()).toEqual([]);
   });
 });
 

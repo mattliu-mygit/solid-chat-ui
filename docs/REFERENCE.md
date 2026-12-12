@@ -347,7 +347,10 @@ resampling the 5 items". Rows, lines, and cells may carry a `tone` (`good`, `bad
 | `table` | the rows as given | `columns: [{ label, unit?, decimals? }]`, `rows` of cells (string, number, null, or `{ value, tone, words }`) |
 | `dist` | each row's raw values: dots, counts of discrete scores, a box, or a raincloud | `rows: [{ id, label, values, groups?, facet? }]`, `mode?`, `levels?`, `facet_label?`, `group_label?`, `stack?: "up" \| "across"` |
 | `bump` | each row's rank across ordered columns (a slope chart with two), lines that change places in full color | `columns` (at least one), `rows: [{ id, label, values }]`, `better?` (one per column), `show?: "rank" \| "value"` |
-| `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full` | `question`, `compared`, `verdict?` (leave it out when the leaderboard's title gives the answer), `leaderboard?` (a ranking view), `views?` |
+| `outcomes` | one bar per row split into counted outcomes left to right (right order, tied, wrong order), the counts in words under it | `outcomes: [{ id, label, tone? }]` (2 to 6, in bar order), `rows: [{ id, label, counts: { [outcome id]: whole number }, tone?, words? }]`, `unit?` |
+| `items` | items to read: flagged items grouped by reason, then a table of items × columns, bold where a row's `emphasis` says | `columns: [{ id, label, short? }]`, `rows: [{ id, label, detail?, values: { [column id]: number \| null }, emphasis? }]`, `emphasis_label?` (required with emphasis), `flagged?: [{ id, label, reason, tone? }]`, `row_label?`, `more?` |
+| `section` | a question folded to its one-line answer (`title` and `summary`); open, its terms, its charts, and a closed "How to read this" | `id`, `open?: "open" \| "closed" \| "first_visit"`, `terms?: [{ term?, words }]`, `views?` (charts only), `how_to_read?: [{ term?, words }]` |
+| `experiment` | the question, what is compared, the verdict, a leaderboard, then its other views: listed in `compact`, drawn in `full`; sections draw in place in both | `question`, `compared`, `verdict?` (leave it out when the leaderboard's title gives the answer), `leaderboard?` (a ranking view), `views?` (charts and sections) |
 
 #### Several metrics
 
@@ -430,6 +433,32 @@ is one list for the whole figure, so it shows in every facet and in every view o
   so: "Axis starts at 0.75, not 0".
 - **`ladder`** with a member picked, or named in the view's `highlight`: the other lines turn
   gray without their end numbers, and the picked line ends in its number and name.
+- **`heatmap`** cells may give `count` ("196" or "196/200"), written in place of the value, which
+  still colors the cell and stays in the cell's name and the table. A matrix with `numbered: true`
+  writes each row's number before its name and heads the columns with the numbers, so a matrix of
+  long model names fits a side panel; each column heading carries the full name as its `abbr`.
+- **`outcomes`** draws each outcome with a tone in the tone's color, the first without one in gray,
+  and any later ones as gray outlines; parts sit 2px apart. Under each bar the counts are written
+  in words, each after a swatch of its part ("■ 297 right order · ■ 54 tied · ■ 9 wrong order · of
+  360 pairs"), then the row's tone word. Rows are buttons: a click or Enter writes the row under the
+  chart and highlights it in the figure's other views. "Show as table" gives a column per outcome
+  and the total.
+- **`items`** groups `flagged` items by `reason`, each reason in its tone's color (`warn` by default)
+  after a swatch; then the table, its first column the item's label in monospace and its `detail`.
+  Columns with `short` headings get a key above the table ("Columns: 1 claude-opus-5-5-high · 2 …").
+  A bold value is followed by "(bold)" for screen readers, and a line under the table says what bold
+  means. `more` says how many items the app left out.
+- **`section`**: the whole heading row is one button (`aria-expanded`) holding the question and
+  the answer. Open, it shows its `terms` ("term — words"), its charts, whose titles draw quieter and
+  whose summaries are read by screen readers only (the section is their caption), and
+  `how_to_read` in a closed native `<details>`. `ViewFigure`'s `remember` key keeps each section's
+  state in localStorage as `<remember>.<id>` ("1" or "0"); `first_visit` opens when nothing is saved
+  and saves "0", so the next visit starts folded. Where storage throws (a page sandboxed to an
+  opaque origin), the reader's choice lasts while the page is open and `first_visit` opens once per
+  page load. Without `remember`, a section keeps its state while on screen. A section drawn alone
+  offers Maximize beside its heading; inside an experiment, sections draw in place even compact,
+  so an experiment whose `title` is the verdict and whose `views` are sections reads as one answer
+  per question in a side panel.
 
 Where the build differs from the sketches in [viz-research.md](viz-research.md): the app
 passes rank ranges as `rank_range: [best, worst]` per value (the library has no `ranks: "spread"`
@@ -450,7 +479,10 @@ problems: [{ code, path, message }], title?, summary? }`, with a JSON Pointer `p
 (lengths that don't match, a matrix whose columns aren't its rows), `bad_range` (`lo` above `hi`),
 `bad_time`. It also checks that metric ids exist and are unique, that rows give `by_metric` with
 `metrics` and `value` without, that log axes have only values above 0, that a matrix is
-symmetric, and that a bump view has at least one column. It rejects (`bad_value`) any id, metric
+symmetric, and that a bump view has at least one column, that an outcomes view has 2 to 6
+outcomes and whole counts keyed by them, that an items view's values and emphasis name its columns
+and say what bold means, that a section holds only charts, and that an experiment's section ids
+are unique. It rejects (`bad_value`) any id, metric
 id, rung, heatmap row or column, bump column, group, facet, `highlight` or `metric_default` entry,
 or key of `by_metric`, `values`, `items`, or `extra` that is a name every JavaScript object already
 has (`Object.prototype`'s, such as `constructor`, `toString`, `__proto__`): the charts look these up
@@ -471,6 +503,7 @@ offsets, `closed`, and its `result` once closed.
 | `metric`, `onMetricChange(id)` | the view's `metric_default` | the picked metric; without `metric` the figure keeps the reader's pick while it is on screen |
 | `order`, `onOrderChange(order)` | `"best_first"` | `best_first` or `worst_first` |
 | `highlight`, `onHighlightChange(ids)` | the view's `highlight` | the ids drawn highlighted in every view the figure draws |
+| `remember` | | a key, such as `"golem.results.exp-42"`, under which sections' open state is kept in localStorage |
 
 `ViewBlock` takes the same props plus `source` (the block's JSON) and `streaming`: while streaming,
 JSON that doesn't check yet shows "Drawing chart…". A view that fails shows its title, summary,
@@ -484,7 +517,8 @@ compact, "Maximize". The chart sits in a box with no border that scrolls and tha
 its arrow keys, Home to reset) makes taller. Marks are buttons with their whole meaning in their
 names; a click or Enter writes their values under the chart. The hint on how to pick a mark shows
 only while the keyboard focus is in the view, so a panel of charts doesn't repeat it. Rows without
-groups draw gray marks: the tone word, not the mark's color, carries the meaning. A ranking or
+groups draw gray marks, except a ranking or intervals row with a good, bad, or warn tone and a word,
+whose mark takes the tone's color beside that word (the leader in green with "first"). A ranking or
 intervals row with a `count` ("4 of 6") shows it in place of its value; the value stays in the row's
 name, its details, and the table.
 Lines and groups are picked from a numbered legend; the heatmap is one Tab stop moved with the
@@ -501,8 +535,8 @@ everything. A compact view shows:
 - no metric line, summary note, or note under the chart, and no notes under scatter, dist, or bump;
 - the metric picker and the order button on one row, their labels for screen readers only;
 - a scatter's ranges and group lines only for the picked point, on a smaller drawing;
-- an experiment's verdict without its question and what it compares, its leaderboard compact, and
-  its other views listed by title;
+- an experiment's verdict without its question and what it compares, its leaderboard compact, its
+  sections in place, and its other views listed by title;
 - a dist's dots larger and further apart, with equal values wrapping after 6 side by side.
 
 ### Colors

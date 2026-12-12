@@ -33,6 +33,10 @@ export interface ViewContext {
   choice: Choice;
   /** Inside an experiment that lists metrics: its definitions. Its children follow its picker and draw none of their own. */
   parentMetrics?: MetricDef[];
+  /** The app's key for remembering sections' open state; see ViewFigureProps.remember. */
+  remember?: string;
+  /** Inside a section, whose question and answer caption its charts: a chart's title draws quieter and its summary is read, not drawn. */
+  inSection?: boolean;
 }
 
 /** One table cell: its text and, optionally, a tone word beside it. */
@@ -345,7 +349,7 @@ export function Frame(props: FrameProps) {
     <figure class="dt-view" data-kind={props.view.kind} data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
       <figcaption class="dt-caption">
         <span class="dt-caption-head">
-          <span class="dt-title" id={`${id}-title`}>
+          <span class={{ "dt-title": true, "dt-title-quiet": props.ctx.inSection }} id={`${id}-title`}>
             {props.view.title}
           </span>
           <Show when={props.table || props.ctx.openLarger}>
@@ -359,7 +363,7 @@ export function Frame(props: FrameProps) {
             </span>
           </Show>
         </span>
-        <span class="dt-summary" id={`${id}-summary`}>
+        <span class={{ "dt-summary": true, "dt-sr-only": props.ctx.inSection }} id={`${id}-summary`}>
           {props.summary ?? props.view.summary}
         </span>
         <Show when={!compact() && props.summaryNote}>{(note) => <span class="dt-metric">{note()}</span>}</Show>

@@ -1,5 +1,5 @@
 import * as dialog from "@zag-js/dialog";
-import { createMemo, createSignal, createUniqueId, Errored, For, Match, omit, onSettled, Show, Switch } from "solid-js";
+import { createMemo, createSignal, createUniqueId, Errored, For, Match, omit, onSettled, Show, Switch, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { spread, useMachine } from "../zag";
 import { Bump } from "./Bump";
@@ -7,11 +7,14 @@ import { formatNumber, metricDefs } from "./common";
 import { Dist } from "./Dist";
 import { COMPACT_ROWS, DataTable, Frame, Maximize, Pickers, type Choice, type TableModel, type ViewContext } from "./Frame";
 import { Heatmap } from "./Heatmap";
+import { Items } from "./Items";
 import { Ladder } from "./Ladder";
+import { Outcomes } from "./Outcomes";
+import { rememberedOpen } from "./remember";
 import { Rows } from "./Rows";
 import { Scatter } from "./Scatter";
 import { Series } from "./Series";
-import { MAX_VIEW_BYTES, validateView, type ExperimentView, type Order, type TableView, type View } from "./spec";
+import { MAX_VIEW_BYTES, validateView, type ExperimentView, type Line, type Order, type SectionView, type TableView, type View } from "./spec";
 
 export interface ViewFigureProps {
   /** A view validateView accepted. */
@@ -42,6 +45,13 @@ export interface ViewFigureProps {
   highlight?: string[];
   /** Called with the ids the reader highlights: one id, or none when the reader picks it off again. */
   onHighlightChange?: (ids: string[]) => void;
+  /**
+   * A key, such as "golem.results.exp-42", under which the figure remembers each section's open
+   * state in localStorage (as "<remember>.<section id>"), so a section stays as the reader left it
+   * and a "first_visit" section opens only the first time. Without it, sections keep their state
+   * while on screen.
+   */
+  remember?: string;
 }
 
 /** table: the rows as the view gives them, numbers with their column's decimals. */
@@ -78,6 +88,9 @@ function Chart(props: { view: View; ctx: ViewContext }) {
       <Match when={props.view.kind === "table" && props.view}>{(view) => <Table view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "dist" && props.view}>{(view) => <Dist view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "bump" && props.view}>{(view) => <Bump view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "outcomes" && props.view}>{(view) => <Outcomes view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "items" && props.view}>{(view) => <Items view={view()} ctx={props.ctx} />}</Match>
+      <Match when={props.view.kind === "section" && props.view}>{(view) => <Section view={view()} ctx={props.ctx} />}</Match>
       <Match when={props.view.kind === "experiment" && props.view}>{(view) => <Experiment view={view()} ctx={props.ctx} />}</Match>
     </Switch>
   );
@@ -100,6 +113,9 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
     ...(defs().length && { parentMetrics: defs(), choice: { ...props.ctx.choice, metric: () => active()?.id } }),
   });
   const views = () => props.view.data.views ?? [];
+  /** The views that aren't sections: compact, listed by title; sections draw in place in both modes. */
+  const charts = () => views().filter((child) => child.kind !== "section");
+  const sections = () => views().filter((child): child is SectionView => child.kind === "section");
   return (
     <article class="dt-view dt-experiment" data-mode={props.ctx.mode} aria-labelledby={`${id}-title`} aria-describedby={`${id}-summary`}>
       <header class="dt-caption">
@@ -144,13 +160,16 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
         <Show
           when={props.ctx.mode === "full"}
           fallback={
+            <>
+              <For each={sections()}>{(child) => <Section view={child} ctx={inner()} />}</For>
+              <Show when={charts().length}>
             <section class="dt-children" aria-label={`${props.view.title}: other views`}>
               <p class="dt-children-head">
-                {views().length} more {views().length === 1 ? "view" : "views"}
+                {charts().length} more {charts().length === 1 ? "view" : "views"}
                 {props.ctx.openLarger ? "; Maximize draws them:" : ":"}
               </p>
               <ul>
-                <For each={views()}>
+                <For each={charts()}>
                   {(child) => (
                     <li>
                       <span class="dt-child-title">{child.title}</span>
@@ -159,6 +178,8 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
                 </For>
               </ul>
             </section>
+              </Show>
+            </>
           }
         >
           <For each={views()}>{(child) => <Chart view={child} ctx={inner()} />}</For>
@@ -166,6 +187,70 @@ function Experiment(props: { view: ExperimentView; ctx: ViewContext }) {
       </Show>
       <Show when={props.ctx.mode === "full" && props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
     </article>
+  );
+}
+
+/** One line: its term in the text color and bold, a dash, and the words; or the words alone. */
+function LineText(props: { line: Line }) {
+  return (
+    <p class="dt-line">
+      <Show when={props.line.term}>
+        {(term) => (
+          <>
+            <span class="dt-term">{term()}</span> —{" "}
+          </>
+        )}
+      </Show>
+      {props.line.words}
+    </p>
+  );
+}
+
+/**
+ * section: a question folded to its one-line answer. The whole heading row is one button that opens
+ * and folds it; the state is remembered under the app's key (ViewFigureProps.remember) and the
+ * section's id. Open, it shows its terms, its charts (drawn compact or full as the figure is, with
+ * the section as their caption), and a closed "How to read this" fold. A section drawn alone offers
+ * Maximize beside its heading.
+ */
+function Section(props: { view: SectionView; ctx: ViewContext }) {
+  const id = createUniqueId();
+  // The key and the initial state are read once: a section keeps its state while it is on screen.
+  const [open, setOpen] = untrack(() => rememberedOpen(props.ctx.remember === undefined ? undefined : `${props.ctx.remember}.${props.view.data.id}`, props.view.data.open ?? "open"));
+  const inner = (): ViewContext => ({ ...props.ctx, openLarger: undefined, inSection: true });
+  return (
+    // A group, not a region: an app may draw the same section twice, such as in its dialog.
+    <div role="group" class="dt-view dt-section" data-mode={props.ctx.mode} aria-labelledby={`${id}-question`}>
+      <div class="dt-section-head">
+        <button type="button" class="dt-fold" aria-expanded={open() ? "true" : "false"} aria-controls={`${id}-body`} aria-describedby={`${id}-answer`} onClick={() => setOpen(!open())}>
+          <span class="dt-chevron" aria-hidden="true">
+            {open() ? "▾" : "▸"}
+          </span>
+          <span class="dt-question" id={`${id}-question`}>
+            {props.view.title}
+          </span>
+          <span class="dt-answer" id={`${id}-answer`}>
+            {props.view.summary}
+          </span>
+        </button>
+        <Show when={props.ctx.openLarger}>
+          <span class="dt-actions">
+            <Maximize ctx={props.ctx} />
+          </span>
+        </Show>
+      </div>
+      <div class="dt-section-body" id={`${id}-body`} hidden={!open()}>
+        <For each={props.view.data.terms ?? []}>{(line) => <LineText line={line} />}</For>
+        <For each={props.view.data.views ?? []}>{(child) => <Chart view={child} ctx={inner()} />}</For>
+        <Show when={props.view.data.how_to_read?.length}>
+          <details class="dt-how">
+            <summary>How to read this</summary>
+            <For each={props.view.data.how_to_read ?? []}>{(line) => <LineText line={line} />}</For>
+          </details>
+        </Show>
+        <Show when={props.ctx.mode === "full" && props.view.note}>{(note) => <p class="dt-note">{note()}</p>}</Show>
+      </div>
+    </div>
   );
 }
 
@@ -255,6 +340,7 @@ function Figure(props: ViewFigureProps & { fit: boolean }) {
     rowLimit: props.rowLimit ?? 12,
     pickLabel: props.pickLabel ?? "Open",
     onPick: props.onPick,
+    remember: props.remember,
     openLarger: mode() === "compact" ? () => (props.onOpenLarger ? props.onOpenLarger(props.view) : setLarge(true)) : undefined,
   }));
   return (
@@ -275,6 +361,7 @@ function Figure(props: ViewFigureProps & { fit: boolean }) {
             onOrderChange={choice.setOrder}
             highlight={choice.highlight()}
             onHighlightChange={choice.setHighlight}
+            remember={props.remember}
           />
         </LargerDialog>
       </Show>

@@ -156,6 +156,8 @@ export type HeatCell =
       words?: string;
       /** How many samples the cell is from, such as the items two judges both scored. */
       n?: number;
+      /** A count written in the cell in place of its value, such as "33" or "33/40"; the value still colors the cell. */
+      count?: string;
       /** Up to 3 more values, written in the cell's details, such as "exact agreement". */
       extra?: Record<string, number | string | null>;
     };
@@ -189,6 +191,11 @@ export type HeatmapView = Envelope<
      * so many columns fit.
      */
     numbers?: "all" | "select";
+    /**
+     * Numbers each row ("1 claude-opus-5-5-high") and heads the columns with those numbers, so a
+     * matrix of long names fits a side panel. Default false.
+     */
+    numbered?: boolean;
     rows: string[];
     columns: string[];
     /** One array per row, one cell per column; null is "not measured". */
@@ -332,8 +339,110 @@ export type BumpView = Envelope<
   }
 >;
 
+/** One outcome a row's things can have, such as "right order", in the order the bar draws them. */
+export interface Outcome {
+  id: string;
+  label: string;
+  /** Colors the outcome's part of each bar and the swatch beside its word; without one the part is gray. */
+  tone?: Tone;
+}
+
+export interface OutcomeRow {
+  id: string;
+  label: string;
+  /** How many of the row's things had each outcome, by outcome id; a missing outcome is 0. */
+  counts: Record<string, number>;
+  /** Written after the counts in the tone's color, such as "the most wrong order". */
+  tone?: Tone;
+  words?: string;
+  ref?: string;
+}
+
+export type OutcomesView = Envelope<
+  "outcomes",
+  {
+    /** 2 to 6 outcomes, in the order they fill each bar from the left. */
+    outcomes: Outcome[];
+    /** What is counted, plural, such as "pairs": "34 right order · 5 tied · 1 wrong order, of 40 pairs". */
+    unit?: string;
+    rows: OutcomeRow[];
+  }
+>;
+
+/** A column of an items view, such as one judge. */
+export interface ItemColumn {
+  id: string;
+  label: string;
+  /** A short heading, such as "1", for a narrow panel; the key above the table pairs it with the label. */
+  short?: string;
+}
+
+/** One item to read and each column's value for it. */
+export interface ItemRow {
+  id: string;
+  label: string;
+  /** Written after the label, such as which draft of the item: "pr61235-r1 verbatim". */
+  detail?: string;
+  /** The value per column id; null or missing is "not measured". */
+  values: Record<string, number | null>;
+  /** Column ids whose value is drawn bold, such as the score far from the others; see emphasis_label. */
+  emphasis?: string[];
+  ref?: string;
+}
+
+/** An item flagged for a reason, such as one whose best draft every judge scored low. */
+export interface FlaggedItem {
+  id: string;
+  label: string;
+  /** Why, in a few words, such as "Fix: every judge scored the copied comment 1 or 2". Items with the same reason are listed together. */
+  reason: string;
+  /** warn (default) or another tone, for the swatch beside the reason. */
+  tone?: Tone;
+}
+
+export type ItemsView = Envelope<
+  "items",
+  {
+    /** What a row is, heading the first column, such as "Split draft". */
+    row_label?: string;
+    columns: ItemColumn[];
+    rows: ItemRow[];
+    /** What a bold value means, such as "far from the other judges' scores"; required when a row has emphasis. */
+    emphasis_label?: string;
+    flagged?: FlaggedItem[];
+    /** How many more rows there are past these, left out by the app, such as the rest of the split drafts. */
+    more?: number;
+  }
+>;
+
+/** A term and its meaning in one line ("pair — two drafts of one item"), or a line of text without a term. */
+export interface Line {
+  term?: string;
+  words: string;
+}
+
+/**
+ * A question that folds to its one-line answer: the title is the question and the summary the
+ * answer. Open, it shows its terms, its views, and a closed "How to read this" with the rest.
+ */
+export type SectionView = Envelope<
+  "section",
+  {
+    /** Names the section's open state, which the figure remembers under the app's key; unique among an experiment's sections. */
+    id: string;
+    /** open (default), closed, or first_visit: open the first time the app's key is seen, closed on later visits. */
+    open?: "open" | "closed" | "first_visit";
+    /** One line each, before the views: terms the answer needs, each with an example from the data. */
+    terms?: Line[];
+    /** The charts, which draw inside the section. */
+    views?: ChartView[];
+    /** Lines in a closed "How to read this" fold under the views. */
+    how_to_read?: Line[];
+  }
+>;
+
 /** Any view an experiment can hold. */
-export type ChartView = RankingView | IntervalsView | LadderView | HeatmapView | SeriesView | ScatterView | TableView | DistView | BumpView;
+export type ChartView = RankingView | IntervalsView | LadderView | HeatmapView | SeriesView | ScatterView | TableView | DistView | BumpView | OutcomesView | ItemsView;
 
 export type ExperimentView = Envelope<
   "experiment",
@@ -348,14 +457,15 @@ export type ExperimentView = Envelope<
      */
     verdict?: string;
     leaderboard?: RankingView;
-    views?: ChartView[];
+    /** Other views; sections among them draw in place in both modes, each folded to its answer as the reader left it. */
+    views?: (ChartView | SectionView)[];
   }
 >;
 
-export type View = ChartView | ExperimentView;
+export type View = ChartView | SectionView | ExperimentView;
 export type ViewKind = View["kind"];
 
-export const VIEW_KINDS: readonly ViewKind[] = ["ranking", "intervals", "ladder", "heatmap", "series", "scatter", "table", "dist", "bump", "experiment"];
+export const VIEW_KINDS: readonly ViewKind[] = ["ranking", "intervals", "ladder", "heatmap", "series", "scatter", "table", "dist", "bump", "outcomes", "items", "section", "experiment"];
 
 /** The format version this library writes; it also reads 1. */
 export const VIEW_VERSION = 2;
@@ -548,7 +658,7 @@ const valueRow = (multi: boolean) =>
 
 const heatCell: Check = (value, path, problems) => {
   if (value === null) return;
-  if (isObject(value)) return obj({ value: nullable(num), "tone?": oneOf(TONES), "words?": str(), "n?": num, "extra?": extra })(value, path, problems);
+  if (isObject(value)) return obj({ value: nullable(num), "tone?": oneOf(TONES), "words?": str(), "n?": num, "count?": str(), "extra?": extra })(value, path, problems);
   num(value, path, problems);
 };
 
@@ -581,8 +691,16 @@ const envelope = (data: Check, top: boolean) =>
     data,
   });
 
+/** A count: a whole number, 0 or more. */
+const count: Check = (value, path, problems) => {
+  num(value, path, problems);
+  if (typeof value === "number" && Number.isFinite(value) && (value < 0 || !Number.isInteger(value))) problems.push({ code: "bad_value", path, message: `A count is a whole number, 0 or more; got ${value}.` });
+};
+
+const line = obj({ "term?": str(), words: str() });
+
 /** Each kind's data; `multi` is whether the view has `metrics`, which makes rows give "by_metric". */
-const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> = {
+const DATA: Record<Exclude<ViewKind, "experiment" | "section">, (multi: boolean) => Check> = {
   ranking: (multi) => obj({ rows: arr(valueRow(multi)), "facet_label?": str(), "show_extra?": oneOf(["details", "row"]) }),
   intervals: (multi) => obj({ "reference?": obj({ value: num, label: str() }), rows: arr(valueRow(multi)), "facet_label?": str(), "show_extra?": oneOf(["details", "row"]) }),
   ladder: (multi) =>
@@ -593,7 +711,7 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       ),
       "value_label?": str(),
     }),
-  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select"]), rows: arr(key("rows")), columns: arr(key("columns")), cells: arr(arr(heatCell)) }),
+  heatmap: () => obj({ "row_label?": str(), "column_label?": str(), "cell_label?": str(), "mode?": oneOf(["grid", "matrix"]), "symmetric?": oneOf([true, false]), "scale?": oneOf(["metric", "data"]), "numbers?": oneOf(["all", "select"]), "numbered?": oneOf([true, false]), rows: arr(key("rows")), columns: arr(key("columns")), cells: arr(arr(heatCell)) }),
   series: () => obj({ x: obj({ label: str(), "kind?": oneOf(["index", "number", "time"]) }), lines: arr(obj({ id: key("id"), label: str(), points: arr(seriesPoint), "ref?": str() })), "derive?": oneOf(["best_so_far"]) }),
   scatter: () =>
     obj({
@@ -623,6 +741,21 @@ const DATA: Record<Exclude<ViewKind, "experiment">, (multi: boolean) => Check> =
       "show?": oneOf(["rank", "value"]),
       "better?": arr(oneOf(["higher", "lower"])),
       rows: arr(obj({ id: key("id"), label: str(), values: arr(nullable(num)), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+    }),
+  outcomes: () =>
+    obj({
+      outcomes: arr(obj({ id: key("id"), label: str(), "tone?": oneOf(TONES) })),
+      "unit?": str(),
+      rows: arr(obj({ id: key("id"), label: str(), counts: record("counts", count), "tone?": oneOf(TONES), "words?": str(), "ref?": str() })),
+    }),
+  items: () =>
+    obj({
+      "row_label?": str(),
+      columns: arr(obj({ id: key("id"), label: str(), "short?": str() })),
+      rows: arr(obj({ id: key("id"), label: str(), "detail?": str(), values: record("values", nullable(num)), "emphasis?": arr(key("emphasis")), "ref?": str() })),
+      "emphasis_label?": str(),
+      "flagged?": arr(obj({ id: key("id"), label: str(), reason: str(), "tone?": oneOf(TONES) })),
+      "more?": count,
     }),
 };
 
@@ -745,7 +878,7 @@ function checkMeaning(view: View, path: string, problems: Problem[], parent?: Me
             for (let j = 0; j < i; j++) if (valueAt(i, j) !== valueAt(j, i)) push("bad_value", `${path}/data/cells/${i}/${j}`, `A matrix is symmetric: ${rows[i]} × ${rows[j]} differs from ${rows[j]} × ${rows[i]}.`);
         }
         if (view.data.scale !== "data" && (view.metric?.min === undefined || view.metric.max === undefined)) push("missing", `${path}/metric`, 'A matrix needs "metric" with "min" and "max", so its colors keep one range, or "scale": "data".');
-      }
+      } else if (view.data.numbered) push("bad_value", `${path}/data/numbered`, '"numbered" heads the columns with the rows\' numbers, so it needs "mode": "matrix".');
       break;
     }
     case "series": {
@@ -805,15 +938,51 @@ function checkMeaning(view: View, path: string, problems: Problem[], parent?: Me
       });
       break;
     }
-    case "experiment":
+    case "outcomes": {
+      const { outcomes, rows } = view.data;
+      unique(outcomes, "outcomes");
+      unique(rows, "rows");
+      if (outcomes.length < 2 || outcomes.length > 6) push("bad_shape", `${path}/data/outcomes`, `An outcomes view has 2 to 6 outcomes; this has ${outcomes.length}.`);
+      const ids = new Set(outcomes.map((o) => o.id));
+      rows.forEach((row, i) => {
+        for (const id of Object.keys(row.counts)) if (!ids.has(id)) push("bad_value", `${path}/data/rows/${i}/counts/${pointer(id)}`, `"${id}" is not one of the outcomes.`);
+      });
+      break;
+    }
+    case "items": {
+      const { columns, rows, flagged } = view.data;
+      unique(columns, "columns");
+      unique(rows, "rows");
+      if (flagged) unique(flagged, "flagged");
+      const ids = new Set(columns.map((c) => c.id));
+      rows.forEach((row, i) => {
+        for (const id of Object.keys(row.values)) if (!ids.has(id)) push("bad_value", `${path}/data/rows/${i}/values/${pointer(id)}`, `"${id}" is not one of the columns.`);
+        row.emphasis?.forEach((id, j) => {
+          if (!ids.has(id)) push("bad_value", `${path}/data/rows/${i}/emphasis/${j}`, `"${id}" is not one of the columns.`);
+        });
+      });
+      if (rows.some((row) => row.emphasis?.length) && view.data.emphasis_label === undefined) push("missing", `${path}/data/emphasis_label`, 'A row has "emphasis", so "emphasis_label" must say what a bold value means.');
+      break;
+    }
+    case "section":
+      view.data.views?.forEach((child, i) => checkMeaning(child, `${path}/data/views/${i}`, problems, parent));
+      break;
+    case "experiment": {
       if (view.data.leaderboard) checkMeaning(view.data.leaderboard, `${path}/data/leaderboard`, problems, defs);
       view.data.views?.forEach((child, i) => checkMeaning(child, `${path}/data/views/${i}`, problems, defs));
+      const sections = new Set<string>();
+      view.data.views?.forEach((child, i) => {
+        if (child.kind !== "section") return;
+        if (sections.has(child.data.id)) push("duplicate_id", `${path}/data/views/${i}/data/id`, `The section id "${child.data.id}" is used twice; each section's open state is kept by its id.`);
+        sections.add(child.data.id);
+      });
       break;
+    }
   }
 }
 
-/** Checks one view's shape, by its kind; `top` is false for an experiment's child views. */
-function checkView(value: unknown, path: string, problems: Problem[], top: boolean) {
+/** Checks one view's shape, by its kind; `top` is false for an experiment's or a section's child views, and `inSection` true for a section's. */
+function checkView(value: unknown, path: string, problems: Problem[], top: boolean, inSection = false) {
   if (!isObject(value)) return void problems.push({ code: "not_object", path, message: `A view is a JSON object; got ${typeName(value)}.` });
   if (value.ditto_view !== undefined && value.ditto_view !== 1 && value.ditto_view !== 2)
     return void problems.push({ code: "unknown_version", path: `${path}/ditto_view`, message: `This page draws ditto_view 2 (and 1); got ${JSON.stringify(value.ditto_view)}.` });
@@ -826,6 +995,14 @@ function checkView(value: unknown, path: string, problems: Problem[], top: boole
       if (isObject(v) && v.kind !== "ranking") ps.push({ code: "bad_value", path: `${p}/kind`, message: `The leaderboard is a "ranking" view; got ${JSON.stringify(v.kind)}.` });
     };
     return envelope(obj({ question: str(), compared: str(), "verdict?": str(), "leaderboard?": leaderboard, "views?": arr(child) }), top)(value, path, problems);
+  }
+  if (kind === "section") {
+    if (inSection) return void problems.push({ code: "bad_value", path: `${path}/kind`, message: "A section can't hold another section." });
+    const child: Check = (v, p, ps) => {
+      if (isObject(v) && (v.kind === "section" || v.kind === "experiment")) return void ps.push({ code: "bad_value", path: `${p}/kind`, message: `A section holds charts, not a ${v.kind}.` });
+      checkView(v, p, ps, false, true);
+    };
+    return envelope(obj({ id: key("id"), "open?": oneOf(["open", "closed", "first_visit"]), "terms?": arr(line), "views?": arr(child), "how_to_read?": arr(line) }), top)(value, path, problems);
   }
   if (typeof kind !== "string" || !Object.hasOwn(DATA, kind)) {
     return void problems.push({ code: kind === undefined ? "missing" : "unknown_kind", path: `${path}/kind`, message: `"kind" must be one of ${VIEW_KINDS.join(", ")}; got ${JSON.stringify(kind)}.` });

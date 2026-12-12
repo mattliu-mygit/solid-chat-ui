@@ -38,7 +38,8 @@ you pass and call you back when the user acts.
   the end until the reader scrolls up.
 - 📊 **Charts agents describe** (`solid-ditto/viz`). An app or an agent writes a small JSON
   "view" (a ranking, intervals, a ladder, a heatmap, series, a scatter, a table, a distribution, a
-  bump chart, or a whole experiment), and Ditto checks it and draws it the same way everywhere. A
+  bump chart, outcome bars, items to read, a section that folds a question to its answer, or a
+  whole experiment), and Ditto checks it and draws it the same way everywhere. A
   `ditto-view` code fence in an agent's Markdown reply becomes a chart, with "Drawing chart…" in
   its place while the reply streams.
   `AGENT_GUIDE` is the format as one page of Markdown, for an agent's prompt.

@@ -468,12 +468,12 @@
 /*
  * The plot of a row: a mark is centered on its value, so a value at an axis end draws half its mark
  * past the end. The plot ends this far inside its column, the half-width of the largest mark (a
- * highlighted row's 7px marker), so the mark stays clear of the label and the value beside it.
+ * highlighted row's 8px marker), so the mark stays clear of the label and the value beside it.
  * Raise it with the marker sizes in Rows.tsx and Dist.tsx.
  */
 .dt-track,
 .dt-dist-track {
-  --dt-mark-room: 7px;
+  --dt-mark-room: 8px;
   inline-size: calc(100% - 2 * var(--dt-mark-room));
   margin-inline: var(--dt-mark-room);
 }
@@ -898,6 +898,248 @@
 
 .dt-heat-word .dt-tone[data-tone="warn"]::before {
   background: var(--dt-warn);
+}
+
+/* outcomes: one bar per row, its parts in the outcomes' colors, the counts in words under it. */
+
+.dt-outcomes {
+  display: grid;
+  gap: var(--sc-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dt-outcome-row {
+  display: grid;
+  gap: 4px;
+  inline-size: 100%;
+  padding: var(--sc-space-1);
+  border: 0;
+  border-radius: var(--sc-radius);
+  background: transparent;
+  color: var(--sc-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dt-outcome-row:hover {
+  background: var(--sc-button-hover-bg);
+}
+
+.dt-outcome-row[aria-pressed="true"] {
+  background: var(--sc-surface);
+  box-shadow: inset 3px 0 0 var(--sc-text);
+}
+
+.dt-outcome-row:focus-visible {
+  outline: var(--sc-focus-width) solid var(--sc-focus);
+  outline-offset: -2px;
+}
+
+/* Parts sit 2px apart on the background, so two parts of one color still read as two. */
+.dt-outcome-bar {
+  display: flex;
+  gap: 2px;
+  block-size: 14px;
+}
+
+.dt-outcome-part {
+  display: block;
+  flex: none;
+  min-inline-size: 3px;
+  border-radius: 2px;
+}
+
+.dt-outcome-counts {
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-outcome-count {
+  color: var(--sc-text);
+}
+
+.dt-outcome-swatch {
+  display: inline-block;
+  inline-size: 0.7em;
+  block-size: 0.7em;
+  border-radius: 2px;
+  vertical-align: -0.02em;
+}
+
+:is(.dt-outcome-part, .dt-outcome-swatch)[data-look="good"] {
+  background: var(--dt-good);
+}
+
+:is(.dt-outcome-part, .dt-outcome-swatch)[data-look="bad"] {
+  background: var(--dt-bad);
+}
+
+:is(.dt-outcome-part, .dt-outcome-swatch)[data-look="warn"] {
+  background: var(--dt-warn);
+}
+
+:is(.dt-outcome-part, .dt-outcome-swatch)[data-look="neutral"] {
+  background: var(--dt-neutral);
+}
+
+/* A later outcome without a tone: a gray outline, so it stays apart from the first gray part. */
+:is(.dt-outcome-part, .dt-outcome-swatch)[data-look="outline"] {
+  box-shadow: inset 0 0 0 1.5px var(--dt-neutral);
+}
+
+/* items: flagged items, then a table of items with bold values. */
+
+.dt-items {
+  display: grid;
+  gap: var(--sc-space-2);
+}
+
+.dt-flagged,
+.dt-items-key {
+  margin: 0;
+  font-size: var(--sc-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.dt-items-key {
+  color: var(--sc-text-muted);
+}
+
+.dt-items-short {
+  color: var(--sc-text);
+  font-weight: var(--sc-weight-strong);
+}
+
+.dt-mono {
+  font-family: var(--sc-font-mono);
+}
+
+.dt-items-table tbody th {
+  overflow-wrap: anywhere;
+}
+
+.dt-items-detail {
+  color: var(--sc-text-muted);
+}
+
+.dt-items-table td {
+  color: var(--sc-text-muted);
+}
+
+.dt-items-table .dt-emphasis {
+  color: var(--sc-text);
+  font-weight: var(--sc-weight-strong);
+}
+
+/* heatmap, numbered: each row's number before its name, the columns headed by the numbers. */
+.dt-heat-number {
+  color: var(--sc-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* section: a question that folds to its one-line answer. */
+
+.dt-section {
+  gap: 0;
+  border-block-start: var(--sc-border-width) solid var(--sc-border);
+}
+
+.dt-section-head {
+  display: flex;
+  align-items: start;
+  gap: var(--sc-space-2);
+}
+
+.dt-fold {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1.1em 1fr;
+  gap: 2px var(--sc-space-1);
+  min-inline-size: 0;
+  padding: var(--sc-space-3) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.dt-fold:focus-visible,
+.dt-how > summary:focus-visible {
+  outline: var(--sc-focus-width) solid var(--sc-focus);
+  outline-offset: 2px;
+  border-radius: var(--sc-radius);
+}
+
+.dt-section-head .dt-actions {
+  padding-block-start: var(--sc-space-3);
+}
+
+.dt-chevron {
+  grid-row: 1 / span 2;
+  color: var(--sc-text-muted);
+}
+
+.dt-question {
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-sm);
+  font-weight: var(--sc-weight-strong);
+}
+
+.dt-answer {
+  grid-column: 2;
+  font-size: var(--sc-size-lg);
+  font-weight: var(--sc-weight-strong);
+  text-wrap: pretty;
+}
+
+.dt-section-body {
+  display: grid;
+  gap: var(--sc-space-3);
+  min-inline-size: 0;
+  padding: 0 0 var(--sc-space-4) calc(1.1em + var(--sc-space-1));
+}
+
+.dt-section-body[hidden] {
+  display: none;
+}
+
+.dt-line {
+  margin: 0;
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-sm);
+  text-wrap: pretty;
+}
+
+.dt-term {
+  color: var(--sc-text);
+  font-weight: var(--sc-weight-strong);
+}
+
+.dt-how {
+  display: grid;
+  gap: var(--sc-space-1);
+}
+
+.dt-how > summary {
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-sm);
+  cursor: pointer;
+}
+
+.dt-how[open] > summary {
+  margin-block-end: var(--sc-space-1);
+}
+
+/* A chart inside a section: the section's question and answer caption it, so its title is quieter. */
+.dt-title.dt-title-quiet {
+  color: var(--sc-text-muted);
+  font-size: var(--sc-size-sm);
 }
 
 /* experiment */

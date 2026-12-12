@@ -270,6 +270,17 @@ for (const [name, engine] of [["chromium", chromium], ["webkit", webkit]]) {
   if ((await focusedName()) !== "claude-sonnet-5-5-medium × claude-opus-4-8-medium: 0.82 weighted kappa") fail(`${name} viz: the matrix's arrow keys left the lower triangle (focus on ${await focusedName()})`);
   await page.keyboard.press("Enter");
   if (!(await matrix.locator(".dt-details").textContent())?.includes("exact agreement 0.85")) fail(`${name} viz: Enter on a matrix cell didn't write its extra values`);
+  // A section folds to its answer on Enter and opens again; Enter on an outcome row writes its counts.
+  const sectionFold = vizLight.getByRole("button", { name: /^Do the judges agree with each other\?/ }).first();
+  await sectionFold.focus();
+  await page.keyboard.press("Enter");
+  if ((await sectionFold.getAttribute("aria-expanded")) !== "false") fail(`${name} viz: Enter didn't fold the section`);
+  await page.keyboard.press("Enter");
+  if ((await sectionFold.getAttribute("aria-expanded")) !== "true") fail(`${name} viz: Enter didn't open the section again`);
+  const outcomeFigure = vizLight.getByRole("figure", { name: "Each judge's pairs, by outcome", exact: true }).first();
+  await outcomeFigure.getByRole("button", { name: /^claude-sonnet-5-medium: 297 right order/ }).focus();
+  await page.keyboard.press("Enter");
+  if (!(await outcomeFigure.locator(".dt-details").textContent())?.includes("9 wrong order, of 360 pairs")) fail(`${name} viz: Enter on an outcome row didn't write its counts`);
   // Marks at the axis ends stay in the plot's column, full and compact, best first and worst first,
   // and with the row at the end highlighted, which draws its dot larger.
   const overflowsBefore = await markOverflows(page);

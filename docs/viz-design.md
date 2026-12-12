@@ -417,3 +417,23 @@ DESIGN.md allows three meanings of color: danger, the accent, and neutrals. Char
 Still open: Golem's `compare` block (section "How a hill-climb plan names what it compares") and
 which metric the judge study should lead with, `rung_gap` or `pairwise_order`. The gallery's
 leaderboard uses `pairwise_order`.
+
+## Added 2026-12-11: one answer per question
+
+Golem's judge-study result was redesigned as one answer per question: the verdict as the
+experiment's title, "What we tested" open on the first visit and folded after, then one folded
+section per question, each with its one-line answer, the terms it needs (one line each, with an
+example from the data), a chart, and a closed "How to read this". The pieces it needed are generic:
+
+- **`section`**, a question folded to its answer, with its open state kept under a key the app
+  passes (`ViewFigure`'s `remember`), since only the app knows which experiment it is showing.
+  Sections draw in place even in a compact experiment: folded, each costs two lines.
+- **`outcomes`**, a bar per row split into counted outcomes, the counts written in words, so "9 in
+  the wrong order" is read, not estimated from a bar. Only outcomes with a tone get a color.
+- **`items`**, the items worth reading: flagged items by reason, then items × columns with the
+  outlying value bold, because per-item disagreement is where people act (Braintrust sorts by
+  regressions; LangSmith's Align Evals sorts to the unaligned cases).
+- The heatmap matrix gained `count` per cell and `numbered` columns, so the agreement table reads as
+  counts with their n, as MT-Bench reports judge agreement, and long names fit a side panel.
+- A ranking or intervals mark with a tone word takes the tone's color, so the leader is green beside
+  "first"; the marks are larger.
